@@ -40,6 +40,11 @@ On visionOS the purchase requirement is `purchase(productID:options:confirmIn:)`
 the `UIScene` that presents the App Store confirmation, and the convenience is
 `purchase(productID:confirmIn:)`.
 
+Existing conformers inherit ``currentEntitlements(for:)``, which uses the single
+``currentEntitlement(for:)`` result when present. Override it in a mock that supplies several
+current transactions, such as an initial seat purchase and a mid-period addition. See
+<doc:GroupPurchases>.
+
 ## Topics
 
 ### Core Methods
@@ -50,6 +55,7 @@ the `UIScene` that presents the App Store confirmation, and the convenience is
 ### Entitlements & Subscriptions
 - ``hasEntitlement(for:)``
 - ``currentEntitlement(for:)``
+- ``currentEntitlements(for:)``
 - ``entitlementProductIDs()``
 - ``activeSubscriptions()``
 - ``activeSubscription(inGroup:)``

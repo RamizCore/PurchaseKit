@@ -12,17 +12,21 @@ Normally the kit builds these for you from `StoreKit.Transaction`, and ``StoreTr
 - ``StoreTransaction/productType``
 - ``StoreTransaction/purchaseDate`` / ``StoreTransaction/originalPurchaseDate``
 - ``StoreTransaction/expirationDate`` – auto-renewable subscriptions only
-- ``StoreTransaction/revocationDate`` – non-`nil` once refunded or revoked, meaning the entitlement is gone
+- ``StoreTransaction/revocationDate`` – a revoked transaction is excluded from current access
 - ``StoreTransaction/revocationReason`` / ``StoreTransaction/revocationType`` – why and how it was revoked
 - ``StoreTransaction/isUpgraded``
-- ``StoreTransaction/purchasedQuantity``
+- ``StoreTransaction/purchasedQuantity`` – the quantity for this purchase or seat-addition charge
 - ``StoreTransaction/appAccountToken``
+- ``StoreTransaction/appTransactionID`` – the related app acquisition identifier
 - ``StoreTransaction/subscriptionGroupID``
-- ``StoreTransaction/ownershipType`` / ``StoreTransaction/isFamilyShared`` – bought by this account, or shared by a family member
+- ``StoreTransaction/ownershipType`` / ``StoreTransaction/isFamilyShared`` / ``StoreTransaction/isAssigned`` – bought by this account, shared by a family member, or assigned as a seat
 - ``StoreTransaction/environment`` – production, sandbox or Xcode
 - ``StoreTransaction/reason`` – a purchase or a renewal
 - ``StoreTransaction/offer`` – the offer applied to this transaction, if any
 - ``StoreTransaction/billingPlanType`` – how the customer pays for the subscription
+- ``StoreTransaction/commitmentInfo`` – the billing period within a subscription commitment
+- ``StoreTransaction/multiSeatInfo`` – invitation management, price tiers, and any seat quantity revoked from the charge
+- ``StoreTransaction/additionalTransactionReason`` – identifies a seat-addition charge when reported
 - ``StoreTransaction/storefrontCountryCode``
 - ``StoreTransaction/price`` / ``StoreTransaction/currencyCode`` – what the customer actually paid
 - ``StoreTransaction/jwsRepresentation`` – the App Store's signed form, for your server to verify
@@ -31,6 +35,11 @@ Normally the kit builds these for you from `StoreKit.Transaction`, and ``StoreTr
 
 `revocationType` and `billingPlanType` come from StoreKit APIs added in OS 26.4. On earlier
 26.x systems they are `nil`.
+
+For Group Purchases, use ``StoreTransaction/activeSeatCount(in:)`` with the verified current
+grants. It accounts for partial seat refunds using the revoked quantity. See <doc:GroupPurchases>.
+For test and preview values, use the existing initializer with copy methods such as
+``StoreTransaction/withMultiSeatInfo(_:)`` and ``StoreTransaction/withCommitmentInfo(_:)``.
 
 ## Open-ended kinds
 
@@ -56,3 +65,6 @@ if transaction.environment == .sandbox {
 - ``StoreTransaction/RevocationReason``
 - ``StoreTransaction/RevocationType``
 - ``StoreTransaction/BillingPlanType``
+- ``StoreTransaction/CommitmentInfo``
+- ``StoreTransaction/MultiSeatInfo``
+- ``StoreTransaction/AdditionalTransactionReason``

@@ -24,12 +24,24 @@ protocol PurchasesBackend: PurchasesProtocol {
     /// A fresh stream of renewal statuses: renewals, expirations, billing failures, refunds.
     var subscriptionStatusUpdates: AsyncStream<StoreSubscriptionStatus> { get }
 
+    @MainActor
+    func showGroupInvitations(for transaction: StoreTransaction, from controller: UIViewController) async throws
+
     /// Shows the system's manage-subscriptions sheet, where the customer can fix a payment
     /// method, change plan or cancel.
     @MainActor
     func showManageSubscriptions(in scene: UIWindowScene, groupID: String?) async throws
 }
 
-/// The real thing. `PurchasesManager` already has every member above with these exact
-/// signatures, so the conformance is empty.
-extension PurchasesManager: PurchasesBackend {}
+extension PurchasesManager: PurchasesBackend {
+    @MainActor
+    func showGroupInvitations(for transaction: StoreTransaction, from controller: UIViewController) async throws {
+        #if canImport(StoreKit, _version: 816.2.14)
+        if #available(iOS 27.3, macCatalyst 27.3, *) {
+            try await presentMultiSeatInvitationSheet(for: transaction, from: controller)
+            return
+        }
+        #endif
+        throw PurchasesError(.unsupported)
+    }
+}

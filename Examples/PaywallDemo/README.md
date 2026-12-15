@@ -1,6 +1,6 @@
 # PaywallDemo
 
-A small SwiftUI paywall built on [RKPurchaseKit](../../README.md) 4.0. It shows that a paywall
+A small SwiftUI paywall built on [RKPurchaseKit](../../README.md) 4.2. It shows that a paywall
 has more to say than "subscribed or not": the App Store reports five subscription states, and
 each one deserves its own screen.
 
@@ -33,15 +33,34 @@ signing team to choose. The file defines:
 - **Lifetime Unlock**, a non-consumable,
 - Billing Grace Period turned on.
 
-The StoreKit configuration is applied by Xcode's Run action only. An app installed and
-launched any other way (`simctl`, TestFlight) talks to the real App Store, finds none of these
-products, and shows the "No Products" screen, which offers a way into demo mode.
+An app installed and launched outside Xcode (for example through `simctl` or TestFlight)
+uses the App Store in Live mode. If it finds none of these products, the "No Products"
+screen offers a way into demo mode.
+
+### Automated tests
+
+Select an iPhone simulator running iOS 27.3 or later in Xcode 27.3 or later and press
+**Test** (⌘U). The shared scheme runs both test targets. From the repository root, with
+`SIMULATOR_UDID` set to the simulator identifier, run
+
+```sh
+xcodebuild test -project Examples/PaywallDemo/PaywallDemo.xcodeproj \
+  -scheme PaywallDemo -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+  -parallel-testing-enabled NO
+```
+
+The hosted integration tests load the bundled `PaywallDemo.storekit` into `SKTestSession`
+before configuring the manager. They require a verified `.xcode` app transaction, then check
+two consumable purchases and subscription restoration. With `.manual` finishing, each
+transaction must enter the unfinished queue and leave it after `finish(_:)`.
+UI tests use simulated customer data for invitations, assigned access and monthly billing.
+No Sandbox account is needed.
 
 ### Demo mode
 
 The theater-mask menu in the toolbar switches the paywall between **Live StoreKit** and a
 simulated customer in each state: new customer, subscribed, grace period, billing retry,
-expired (cancelled), expired (billing error) and revoked. Demo mode swaps
+expired (cancelled), expired (billing error), revoked, group owner and assigned member. Demo mode swaps
 `PurchasesManager.shared` for `DemoPurchases`, a mock that conforms to `PurchasesProtocol`
 and is built entirely from the kit's public model initializers. The screen code is identical
 in both modes.
@@ -62,9 +81,20 @@ with `simctl launch`:
 ```
 
 Values: `live`, `newCustomer`, `subscribed`, `gracePeriod`, `billingRetry`,
-`expiredCancelled`, `expiredBillingError`, `revoked`.
+`expiredCancelled`, `expiredBillingError`, `revoked`, `groupOwner`, `assignedMember`.
 
 The same mock drives the SwiftUI previews in `PaywallView.swift`, one per state.
+
+### Try group purchases and monthly instalments
+
+| Start in demo mode | What to try |
+|---|---|
+| **New Customer** | Buy an individual plan, or choose **Buy for a Group** below Premium Monthly. The group selector shows the total for all seats over one billing period. A successful group purchase opens the owner view. |
+| **Group Owner** | Compare the three active seats ($10.97/month at current prices) with the two scheduled for renewal ($7.98/month). **Add Seats** starts at four seats and shows the full monthly price of $13.96. Apple calculates the mid-period charge in the purchase confirmation. **Manage Invitations** previews where the system invitation sheet opens. |
+| **Assigned Member** | Premium is unlocked through the organizer. The member sees the shared access message and features. Billing and invitation controls belong to the owner. |
+| **New Customer** | Choose **Pay Monthly with a Commitment** below Premium Yearly. The review shows $3.99 per month and a total commitment of $47.88 for one year. Continuing passes `PurchaseOptions.billingPlanType = .monthly`. |
+
+These group prices and billing terms are simulated fixtures. In Live StoreKit the app reads the returned product's pricing terms, active entitlements and verified renewal information. Group purchase controls require seat pricing from the store. On iOS 27.3 or later with a compatible SDK, the owner can open Apple's invitation sheet for an Apple-managed group transaction. Demo mode displays an explanation of the sheet and creates no invitations.
 
 ### Reproduce the states with real StoreKit
 
@@ -79,8 +109,8 @@ With the app running from Xcode in **Live StoreKit** mode:
    list: resolve the billing issue to recover the subscription, cancel it to let it **expire**
    with `autoRenewDisabled`, or refund it to see it **revoked**.
 
-The paywall updates on its own each time, because it listens to `subscriptionStatusUpdates`
-and `purchasedProducts`.
+The paywall listens to `subscriptionStatusUpdates`, `purchasedProducts` and live
+`transactionUpdates`. A seat refund can change the count while access remains active.
 
 ## Where each API is used
 
@@ -92,9 +122,12 @@ and `purchasedProducts`.
 | `StoreProduct.displayPrice`, `subscriptionPeriod`, `introductoryOffer` | `ProductViews.swift`, phrased by `OfferText.swift` ("3 days free, then $39.99/year") |
 | `isEligibleForIntroOffer(inGroup:)` | `PaywallModel.refreshStatus()`; the trial is advertised only to eligible customers |
 | `subscriptionStatus(inGroup:)`, `StoreSubscriptionStatus` | `PaywallModel.refreshStatus()`, decided in `SubscriptionBanner.swift` |
-| `subscriptionStatusUpdates`, `purchasedProducts` | `PaywallModel.observeChanges()` |
+| `subscriptionStatusUpdates`, `purchasedProducts`, `transactionUpdates` | `PaywallModel.observeChanges()` |
 | `purchase(productID:options:)`, `PurchaseOptions` | `PaywallModel.purchase(_:offer:)`: win-back (`winBackOfferID`), promotional (`promotionalOffer`), Ask to Buy (`simulatesAskToBuyInSandbox`) |
 | `catch PurchasesError.purchaseCancelled` / `.purchasePending` | `PaywallModel.purchase(_:offer:)`: cancel is silent, pending shows a message, anything else shows `localizedDescription` |
+| `pricingTerms`, `supportsMultiSeatPurchase`, `totalPrice(forSeats:)` | `GroupPurchaseViews.swift` shows instalments, commitments and the full-period seat price |
+| `currentEntitlements(for:)`, `activeSeatCount(in:)`, `renewalQuantity` | `PaywallModel.swift` and `GroupOwnerView` distinguish current access from the next renewal |
+| `presentMultiSeatInvitationSheet(for:from:)` | `PurchasesBackend.swift` presents invitations for the owner's Apple-managed group |
 | `restore()` | `PaywallModel.restore()` |
 | `showManageSubscriptions(in:groupID:)` | `PaywallModel.manageSubscription()`, from the grace-period and billing-retry banners |
 | `entitlementProductIDs()` | `PaywallModel.refreshStatus()`, for the lifetime unlock |

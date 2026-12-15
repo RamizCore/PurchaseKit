@@ -173,11 +173,12 @@ struct StoreTransactionTests {
     /// A kind Apple adds later has to survive the trip, not collapse into a known one.
     @Test("an unfamiliar raw value is kept as reported")
     func keepsUnknownRawValues() {
-        let ownership = StoreTransaction.OwnershipType(rawValue: "ASSIGNED")
+        let ownership = StoreTransaction.OwnershipType(rawValue: "FUTURE_OWNERSHIP")
 
-        #expect(ownership.rawValue == "ASSIGNED")
+        #expect(ownership.rawValue == "FUTURE_OWNERSHIP")
         #expect(ownership != .purchased)
         #expect(ownership != .familyShared)
+        #expect(ownership != .assigned)
         #expect(StoreTransaction(id: 1, productID: "a", productType: .nonConsumable, purchaseDate: purchasedAt, ownershipType: ownership).isFamilyShared == false)
     }
 }

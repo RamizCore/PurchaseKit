@@ -25,6 +25,16 @@ main actor and take the `UIWindowScene` that presents them:
   ``RefundRequestStatus``.
 - `presentOfferCodeRedeemSheet(in:)` – the sheet for redeeming an offer code.
 
+On macOS, `beginRefundRequest(for:in:)` takes an `NSViewController`.
+With the Xcode 27.3 SDK, `showManageSubscriptions(from:groupID:)` takes an `NSWindow`
+on macOS 27.3 and later. The `presentOfferCodeRedeemSheet(from:options:)` overload
+returns a verified transaction on OS 27.0 and later on the supported UIKit and AppKit
+platforms. See <doc:Subscriptions> for finishing the returned transaction.
+
+The Apple-managed Group Purchases invitation and consent sheets use
+`presentMultiSeatInvitationSheet(for:from:)` and `presentMultiSeatDataSharingConsentSheet(for:from:)`.
+See <doc:GroupPurchases> for availability and owner requirements.
+
 The most recent successful catalog fetch determines which configured products are on
 sale. A product omitted from that response stays out of cached catalog results even if
 the customer still has access. A purchase by ID requests fresh product details in that case.
@@ -55,6 +65,7 @@ the customer still has access. A purchase by ID requests fresh product details i
 ### Entitlements & Subscriptions
 - ``hasEntitlement(for:)``
 - ``currentEntitlement(for:)``
+- ``currentEntitlements(for:)``
 - ``entitlementProductIDs()``
 - ``activeSubscriptions()``
 - ``activeSubscription(inGroup:)``

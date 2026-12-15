@@ -17,6 +17,7 @@
 @Links(visualStyle: detailedGrid) {
     - <doc:GettingStarted>
     - <doc:Subscriptions>
+    - <doc:GroupPurchases>
     - <doc:MigratingTo4>
 }
 
@@ -30,12 +31,15 @@
 - **Entitlement helpers**:
   - ``PurchasesManager/hasEntitlement(for:)``
   - ``PurchasesManager/currentEntitlement(for:)`` - the entitling transaction, with its dates
+  - ``PurchasesManager/currentEntitlements(for:)`` for all grants, including seat additions
   - ``PurchasesManager/entitlementProductIDs()``
   - ``PurchasesManager/activeSubscriptions()``
   - ``PurchasesManager/activeSubscription(inGroup:)``
 - **Subscription status**: renewal info, grace period and billing retry, intro-offer
   eligibility and live status updates - ``StoreSubscriptionStatus``,
   ``PurchasesManager/subscriptionStatusUpdates``
+- **Group Purchases** with Apple-managed invitations, seat-based pricing, and current and
+  scheduled renewal quantities in 4.2.0. See <doc:GroupPurchases>.
 - Simple value model: ``StoreProduct`` (with ``StoreProduct/subscriptionGroupID``, price
   currency, subscription period and ``SubscriptionOffer``s) and ``StoreTransaction``
 - **Server-verified consumables**: buy with an `appAccountToken`, send
@@ -48,8 +52,12 @@
 
 - iOS 26 / iPadOS 26 / Mac Catalyst 26 / macOS 26 / tvOS 26 / watchOS 26 / visionOS 26
 - Swift 6.2 tools or later (Xcode 26), StoreKit 2
-- Some fields need a newer OS at run time and are `nil` before it:
-  ``StoreTransaction/revocationType`` and ``StoreTransaction/billingPlanType`` (26.4)
+- The Xcode 27.3 SDK enables the new StoreKit APIs for Group Purchases, offer-code redemption
+  with a returned transaction, and bundle metadata. Each feature has its own runtime
+  requirements. See <doc:GroupPurchases> and <doc:Subscriptions>.
+- OS 26.4 adds subscription pricing terms and billing plans. Optional StoreKit fields such
+  as ``StoreTransaction/revocationType`` and ``StoreTransaction/billingPlanType`` are `nil`
+  on earlier systems.
 
 ## Notes
 
@@ -64,6 +72,7 @@
 
 - <doc:GettingStarted>
 - <doc:Subscriptions>
+- <doc:GroupPurchases>
 - <doc:MigratingTo4>
 
 ### Purchasing
@@ -78,6 +87,8 @@
 ### Products and transactions
 
 - ``StoreProduct``
+- ``StoreBundledSubscription``
+- ``StorePricingTerms``
 - ``ProductType``
 - ``StoreTransaction``
 - ``StoreEnvironment``

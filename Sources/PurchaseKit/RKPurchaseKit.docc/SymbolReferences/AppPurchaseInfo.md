@@ -19,6 +19,9 @@ On iOS and visionOS, ``originalAppVersion`` and ``appVersion`` are the build num
 In the sandbox the original version is always `"1.0"`.
 
 Send ``jwsRepresentation`` to your server when the decision should not rest on the device.
+Use ``appTransactionID`` to relate this app acquisition to the identifier carried by
+``StoreTransaction/appTransactionID`` and ``StoreSubscriptionStatus/appTransactionID``.
+Build a preview or mock with the public initializer and ``withAppTransactionID(_:)``.
 
 ## Topics
 
@@ -26,6 +29,7 @@ Send ``jwsRepresentation`` to your server when the decision should not rest on t
 - ``originalAppVersion``
 - ``originalPurchaseDate``
 - ``appVersion``
+- ``appTransactionID``
 
 ### Environment
 - ``environment``

@@ -1,7 +1,7 @@
 # Subscriptions
 
 Read renewal state, react to billing problems, and sell introductory, promotional and
-win-back offers.
+win-back offers. For subscriptions sold by seat, see <doc:GroupPurchases>.
 
 ## Overview
 
@@ -73,6 +73,8 @@ default:
 
 On iOS and visionOS, send the customer to the system's subscription screen with the manager's
 `showManageSubscriptions(in:groupID:)`, passing the window scene that presents it.
+On macOS 27.3 and later, use `showManageSubscriptions(from:groupID:)` with an `NSWindow`
+when building with the Xcode 27.3 SDK.
 
 ``StoreSubscriptionStatus/expirationReason`` says why an expired subscription ended - turned off
 by the customer, a billing error, a declined price increase, or a product no longer sold - so
@@ -145,6 +147,71 @@ Fetch with `includingCache: false` before showing a win-back screen: eligibility
 when StoreKit returns the product, and a cached product can be stale. An ID the product does
 not offer throws ``PurchasesError/Code/offerNotFound`` before the purchase sheet appears.
 
+## Offer monthly billing with an annual commitment
+
+On OS 26.4 or later, read ``StoreProduct/pricingTerms`` for the billing plans StoreKit
+offers. For a `.monthly` plan with an annual commitment, `.singlePrice` carries the price
+and period of one instalment in `billingInfo` and the full commitment price and duration
+in `commitmentInfo`. Show both values using their localized `displayPrice` fields. A
+monthly payment schedule can cover a year-long commitment.
+
+```swift
+guard let plan = product.pricingTerms.first(where: { $0.billingPlanType == .monthly }),
+      case let .singlePrice(billing, commitment) = plan.pricingModel else { return }
+
+// For example, show "$6/month, $72 total for one year" for these terms.
+showPlan(billing: billing, commitment: commitment)
+
+// In the purchase action for this plan:
+var options = PurchaseOptions()
+options.billingPlanType = .monthly
+let (_, transaction) = try await purchases.purchase(productID: product.productID, options: options)
+```
+
+Use ``StorePricingTerms/subscriptionOffers`` for offers available on the selected plan.
+``StoreTransaction/commitmentInfo`` describes the transaction's position within the active
+commitment. ``StoreSubscriptionStatus/commitmentInfo`` describes the renewal at the end
+of the commitment. The status's ``StoreSubscriptionStatus/renewalBillingPlanType``
+describes the upcoming subscription renewal.
+
+## Redeem offer codes
+
+The scene-based `presentOfferCodeRedeemSheet(in:)` on iOS and visionOS delivers a successful
+redemption through the transaction listener. With the Xcode 27.3 SDK, the overload
+`presentOfferCodeRedeemSheet(from:options:)` returns a verified ``StoreTransaction`` on iOS,
+iPadOS, Mac Catalyst, visionOS, and macOS 27.0 or later. Pass a `UIViewController` on UIKit
+or `NSWindow` on macOS. `options` is a `Set<RedeemOption>` and defaults to `[]`.
+
+The manager applies its finishing policy to the returned transaction. When configured with
+``FinishPolicy/manual``, send its signed JWS to your server and finish after acceptance.
+
+```swift
+let transaction = try await purchases.presentOfferCodeRedeemSheet(from: presenter)
+if let signed = transaction.jwsRepresentation {
+    try await api.acceptTransaction(signed: signed)
+    await purchases.finish(transaction)
+}
+```
+
+Use the same idempotent processing for the sheet result, ``PurchasesManager/transactionUpdates``,
+and ``PurchasesManager/unfinishedTransactions()``. A direct redemption result is returned to
+the caller and can be redelivered as unfinished after relaunch. Deduplicate credit or delivery
+by ``StoreTransaction/id`` and still apply later revisions such as refunds to the existing record.
+
+## Read retention and bundle metadata
+
+``StoreTransaction/offer`` and ``StoreSubscriptionStatus/offer`` can contain an offer whose
+type is `.retention`. Use the transaction offer to display the current terms, including the
+period when reported, and the status offer to display the offer reported for renewal.
+
+``ProductType/isAutoRenewableSubscription`` recognizes subscription bundles and suites.
+``StoreProduct/bundledSubscriptions`` lists the standalone product and group details of the
+components in a subscription bundle from OS 27.0 with the Xcode 27.3 SDK. StoreKit returns an
+empty list for suites. The same SDK exposes bundle transaction IDs and original transaction
+IDs on supported OS versions. On OS 27.0 and later, verified renewal information can also show
+`bundleProductID`, `bundleOriginalTransactionID`, and `willUnbundle`. An expiration reason of
+`.unbundled` says that a component left the bundle.
+
 ## Observe status changes
 
 Renewals, expirations, billing failures and plan changes happen while the app is not running
@@ -167,3 +234,8 @@ are not replayed, so read the current state with
 Decisions with money attached belong on a server. ``StoreSubscriptionStatus/renewalInfoJWS`` and
 ``StoreTransaction/jwsRepresentation`` are the App Store's signed forms; send those rather
 than the decoded fields, which only say what the device read.
+
+``AppPurchaseInfo/appTransactionID``, ``StoreTransaction/appTransactionID``, and
+``StoreSubscriptionStatus/appTransactionID`` identify the related acquisition of the app when
+StoreKit reports them. For processing a specific in-app transaction, use ``StoreTransaction/id``.
+For mapping the purchase to an account in your own service, use ``StoreTransaction/appAccountToken``.

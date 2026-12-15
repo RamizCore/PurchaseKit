@@ -20,6 +20,11 @@ let (_, transaction) = try await PurchasesManager.shared
 - ``appAccountToken`` – ties the transaction to an account in your system; it is signed into
   ``StoreTransaction/jwsRepresentation``.
 - ``quantity`` – units of a consumable, `1` by default.
+- ``seats`` – the desired total seat count for a Group Purchase, including when adding seats.
+- ``billingPlanType`` – the billing plan to purchase, such as monthly instalments for an
+  annual commitment. Seat purchases use the up-front plan.
+- ``suppressMultiSeatInvitationSheet`` – defer Apple's automatic invitation sheet so the
+  owner can open it later.
 - ``promotionalOffer`` – an offer ID and the compact JWS your server signed for it.
 - ``winBackOfferID`` – the ``SubscriptionOffer/id`` of one of the product's
   ``StoreProduct/winBackOffers``. An ID the product does not have throws
@@ -30,12 +35,13 @@ let (_, transaction) = try await PurchasesManager.shared
   test ``PurchasesError/Code/purchasePending`` and the later approval.
 
 Signed values are produced on your server with your In-App Purchase key, never in the app:
-the key must not ship in the binary. See <doc:Subscriptions>.
+the key must not ship in the binary. See <doc:Subscriptions> and <doc:GroupPurchases>.
 
 ## Topics
 
 ### Creating options
 - ``init(appAccountToken:quantity:promotionalOffer:winBackOfferID:introductoryOfferEligibilityJWS:simulatesAskToBuyInSandbox:)``
+- ``init(appAccountToken:seats:)``
 - ``none``
 
 ### Account
@@ -43,6 +49,11 @@ the key must not ship in the binary. See <doc:Subscriptions>.
 
 ### Quantity
 - ``quantity``
+
+### Subscription plans and seats
+- ``billingPlanType``
+- ``seats``
+- ``suppressMultiSeatInvitationSheet``
 
 ### Offers
 - ``promotionalOffer``

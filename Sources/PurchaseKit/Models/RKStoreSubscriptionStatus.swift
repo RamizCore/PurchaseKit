@@ -62,6 +62,46 @@ public struct StoreSubscriptionStatus: Sendable {
         public static let didNotConsentToPriceIncrease = ExpirationReason(rawValue: 3)
         /// The product was no longer for sale at renewal time.
         public static let productUnavailable = ExpirationReason(rawValue: 4)
+        /// The subscription expired because it was removed from a bundle.
+        public static let unbundled = ExpirationReason(rawValue: 6)
+    }
+
+    /// How a subscription with a commitment will renew at the end of the commitment.
+    public struct CommitmentInfo: Hashable, Sendable {
+        /// Product the subscription renews into after the commitment.
+        public let autoRenewPreference: String
+        /// Billing plan for the next commitment.
+        public let renewalBillingPlanType: StoreTransaction.BillingPlanType
+        /// When the subscription is due to renew at the end of the commitment.
+        public let renewalDate: Date
+        /// What the next commitment is due to cost, in the renewal currency.
+        public let renewalPrice: Decimal
+        /// Whether the subscription renews at the end of the commitment.
+        public let willAutoRenew: Bool
+
+        public init(
+            autoRenewPreference: String,
+            renewalBillingPlanType: StoreTransaction.BillingPlanType,
+            renewalDate: Date,
+            renewalPrice: Decimal,
+            willAutoRenew: Bool
+        ) {
+            self.autoRenewPreference = autoRenewPreference
+            self.renewalBillingPlanType = renewalBillingPlanType
+            self.renewalDate = renewalDate
+            self.renewalPrice = renewalPrice
+            self.willAutoRenew = willAutoRenew
+        }
+    }
+
+    /// Pricing for the next renewal of a multi-seat subscription.
+    public struct MultiSeatInfo: Hashable, Sendable {
+        /// The prices and quantities StoreKit reports for the next renewal.
+        public let renewalPriceTiers: [StoreTransaction.MultiSeatInfo.PriceTier]
+
+        public init(renewalPriceTiers: [StoreTransaction.MultiSeatInfo.PriceTier]) {
+            self.renewalPriceTiers = renewalPriceTiers
+        }
     }
 
     // MARK: Properties
@@ -92,6 +132,31 @@ public struct StoreSubscriptionStatus: Sendable {
     /// `nil` when it failed verification on the device, for the same reason the decoded
     /// renewal fields are then empty.
     public let renewalInfoJWS: String?
+
+    /// The number of seats the subscription is set to renew with. Requires OS 27.3 and its SDK.
+    public private(set) var renewalQuantity: Int?
+    /// Pricing for a multi-seat renewal. Requires OS 27.3 and its SDK.
+    public private(set) var multiSeatInfo: MultiSeatInfo?
+    /// How the subscription will be billed on renewal. Available from OS 26.4.
+    public private(set) var renewalBillingPlanType: StoreTransaction.BillingPlanType?
+    /// Renewal details for the end of the current commitment. Available from OS 26.4.
+    public private(set) var commitmentInfo: CommitmentInfo?
+    /// Product ID of the bundle this subscription belongs to, if reported. Available from OS 27.
+    public private(set) var bundleProductID: String?
+    /// Subscription group ID of the bundle, if reported. Available from OS 27.
+    public private(set) var bundleSubscriptionGroupID: String?
+    /// Original transaction ID of the bundle, if reported. Available from OS 27.
+    public private(set) var bundleOriginalTransactionID: String?
+    /// Whether StoreKit indicates that the subscription will leave the bundle. Available from OS 27.
+    public private(set) var willUnbundle: Bool?
+    /// The offer that applies on renewal, if reported.
+    public private(set) var offer: StoreTransaction.Offer?
+    /// Identifier of the app transaction associated with this renewal, if reported.
+    public private(set) var appTransactionID: String?
+    /// The price StoreKit reports for the next renewal, in ``currencyCode``.
+    public private(set) var renewalPrice: Decimal?
+    /// ISO 4217 code of the currency ``renewalPrice`` is in.
+    public private(set) var currencyCode: String?
 
     /// The current transaction's product tier in its group, if known. `1` is the highest tier.
     /// Product metadata is fetched only to compare distinct active products.
@@ -165,6 +230,52 @@ public struct StoreSubscriptionStatus: Sendable {
             expirationReason: renewalInfo?.expirationReason.map { ExpirationReason(rawValue: $0.rawValue) },
             renewalInfoJWS: renewalInfo == nil ? nil : status.renewalInfo.jwsRepresentation
         )
+
+        guard let renewalInfo else { return }
+
+        offer = renewalInfo.offer.map { offer in
+            StoreTransaction.Offer(
+                id: offer.id,
+                type: SubscriptionOffer.OfferType(transactionRawValue: offer.type.rawValue),
+                paymentMode: offer.paymentMode.map { SubscriptionOffer.PaymentMode(transactionRawValue: $0.rawValue) }
+            ).withPeriod(offer.period.flatMap(StoreSubscriptionPeriod.init))
+        }
+        appTransactionID = renewalInfo.appTransactionID
+        renewalPrice = renewalInfo.renewalPrice
+        currencyCode = renewalInfo.currency?.identifier
+
+        if #available(iOS 26.4, macOS 26.4, tvOS 26.4, watchOS 26.4, visionOS 26.4, *) {
+            renewalBillingPlanType = renewalInfo.renewalBillingPlanType.map {
+                StoreTransaction.BillingPlanType(rawValue: $0.rawValue)
+            }
+            commitmentInfo = renewalInfo.commitmentInfo.map { info in
+                CommitmentInfo(
+                    autoRenewPreference: info.autoRenewPreference,
+                    renewalBillingPlanType: StoreTransaction.BillingPlanType(rawValue: info.renewalBillingPlanType.rawValue),
+                    renewalDate: info.renewalDate,
+                    renewalPrice: info.renewalPrice,
+                    willAutoRenew: info.willAutoRenew
+                )
+            }
+        }
+
+        #if canImport(StoreKit, _version: 816.2.14)
+        if #available(iOS 27.0, macOS 27.0, tvOS 27.0, watchOS 27.0, visionOS 27.0, *) {
+            bundleProductID = renewalInfo.bundleProductID
+            bundleSubscriptionGroupID = renewalInfo.bundleSubscriptionGroupID
+            bundleOriginalTransactionID = renewalInfo.bundleOriginalTransactionID
+            willUnbundle = renewalInfo.willUnbundle
+        }
+
+        if #available(iOS 27.3, macOS 27.3, tvOS 27.3, watchOS 27.3, visionOS 27.3, *) {
+            renewalQuantity = renewalInfo.renewalQuantity
+            multiSeatInfo = renewalInfo.multiSeatInfo.map { info in
+                MultiSeatInfo(renewalPriceTiers: info.renewalPriceTiers.map {
+                    StoreTransaction.MultiSeatInfo.PriceTier(price: $0.price, quantity: $0.quantity)
+                })
+            }
+        }
+        #endif
     }
 
     /// Returns a copy with the current product's service level for a test or preview.
@@ -172,6 +283,90 @@ public struct StoreSubscriptionStatus: Sendable {
     public func withSubscriptionGroupLevel(_ level: Int?) -> StoreSubscriptionStatus {
         var status = self
         status.subscriptionGroupLevel = level.flatMap { $0 > 0 ? $0 : nil }
+        return status
+    }
+
+    /// Returns a copy with the supplied seat quantity for a test or preview.
+    public func withRenewalQuantity(_ value: Int?) -> Self {
+        var status = self
+        status.renewalQuantity = value
+        return status
+    }
+
+    /// Returns a copy with the supplied multi-seat renewal pricing for a test or preview.
+    public func withMultiSeatInfo(_ value: MultiSeatInfo?) -> Self {
+        var status = self
+        status.multiSeatInfo = value
+        return status
+    }
+
+    /// Returns a copy with the supplied renewal billing plan for a test or preview.
+    public func withRenewalBillingPlanType(_ value: StoreTransaction.BillingPlanType?) -> Self {
+        var status = self
+        status.renewalBillingPlanType = value
+        return status
+    }
+
+    /// Returns a copy with the supplied commitment renewal details for a test or preview.
+    public func withCommitmentInfo(_ value: CommitmentInfo?) -> Self {
+        var status = self
+        status.commitmentInfo = value
+        return status
+    }
+
+    /// Returns a copy with the supplied bundle product ID for a test or preview.
+    public func withBundleProductID(_ value: String?) -> Self {
+        var status = self
+        status.bundleProductID = value
+        return status
+    }
+
+    /// Returns a copy with the supplied bundle subscription group ID for a test or preview.
+    public func withBundleSubscriptionGroupID(_ value: String?) -> Self {
+        var status = self
+        status.bundleSubscriptionGroupID = value
+        return status
+    }
+
+    /// Returns a copy with the supplied original bundle transaction ID for a test or preview.
+    public func withBundleOriginalTransactionID(_ value: String?) -> Self {
+        var status = self
+        status.bundleOriginalTransactionID = value
+        return status
+    }
+
+    /// Returns a copy with the supplied unbundling flag for a test or preview.
+    public func withWillUnbundle(_ value: Bool?) -> Self {
+        var status = self
+        status.willUnbundle = value
+        return status
+    }
+
+    /// Returns a copy with the supplied renewal offer for a test or preview.
+    public func withOffer(_ value: StoreTransaction.Offer?) -> Self {
+        var status = self
+        status.offer = value
+        return status
+    }
+
+    /// Returns a copy with the supplied app transaction ID for a test or preview.
+    public func withAppTransactionID(_ value: String?) -> Self {
+        var status = self
+        status.appTransactionID = value
+        return status
+    }
+
+    /// Returns a copy with the supplied renewal price for a test or preview.
+    public func withRenewalPrice(_ value: Decimal?) -> Self {
+        var status = self
+        status.renewalPrice = value
+        return status
+    }
+
+    /// Returns a copy with the supplied renewal currency code for a test or preview.
+    public func withCurrencyCode(_ value: String?) -> Self {
+        var status = self
+        status.currencyCode = value
         return status
     }
 

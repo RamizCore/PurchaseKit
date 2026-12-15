@@ -17,6 +17,22 @@ import StoreKit
 /// Mirrors `AppTransaction`, which cannot be built outside StoreKit.
 public struct AppPurchaseInfo: Sendable {
 
+    /// Which type of App Store acquisition produced the app transaction.
+    public struct StoreType: RawRepresentable, Hashable, Sendable {
+        public let rawValue: String
+
+        public init(rawValue: String) {
+            self.rawValue = rawValue
+        }
+
+        /// The customer acquired the app through the consumer App Store.
+        public static let consumer = StoreType(rawValue: "CONSUMER")
+        /// An educational organization acquired the app.
+        public static let education = StoreType(rawValue: "EDUCATION")
+        /// A business acquired the app.
+        public static let enterprise = StoreType(rawValue: "ENTERPRISE")
+    }
+
     // MARK: Properties
     /// The app version the customer first acquired: `CFBundleVersion` on iOS, visionOS,
     /// watchOS and tvOS, `CFBundleShortVersionString` on macOS.
@@ -32,6 +48,10 @@ public struct AppPurchaseInfo: Sendable {
     public let environment: StoreEnvironment
     /// The app transaction as the App Store signed it, for your server to verify.
     public let jwsRepresentation: String?
+    /// The app acquisition identifier shared with ``StoreTransaction/appTransactionID``.
+    public private(set) var appTransactionID: String?
+    /// Which type of App Store acquisition produced the transaction. `nil` on OS 26.
+    public private(set) var storeType: StoreType?
 
     // MARK: Initial methods
 
@@ -60,5 +80,25 @@ public struct AppPurchaseInfo: Sendable {
             environment: StoreEnvironment(appTransaction.environment),
             jwsRepresentation: jwsRepresentation
         )
+        appTransactionID = appTransaction.appTransactionID
+        #if canImport(StoreKit, _version: 816.2.14)
+        if #available(iOS 27.0, macOS 27.0, tvOS 27.0, watchOS 27.0, visionOS 27.0, *) {
+            storeType = StoreType(rawValue: appTransaction.storeType.rawValue)
+        }
+        #endif
+    }
+
+    /// Returns a copy with the app acquisition identifier for a test or preview.
+    public func withAppTransactionID(_ appTransactionID: String?) -> AppPurchaseInfo {
+        var copy = self
+        copy.appTransactionID = appTransactionID
+        return copy
+    }
+
+    /// Returns a copy with the App Store acquisition type for a test or preview.
+    public func withStoreType(_ storeType: StoreType?) -> AppPurchaseInfo {
+        var copy = self
+        copy.storeType = storeType
+        return copy
     }
 }

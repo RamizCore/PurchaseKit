@@ -37,6 +37,7 @@ final class PaywallModel {
     private(set) var plans: [StoreProduct] = []
     private(set) var extras: [StoreProduct] = []
     private(set) var status: StoreSubscriptionStatus?
+    private(set) var subscriptionTransactions: [StoreTransaction] = []
     private(set) var entitledProductIDs: Set<String> = []
     private(set) var isEligibleForIntroOffer = false
     /// The product a purchase is running for, so only its button shows progress.
@@ -66,12 +67,45 @@ final class PaywallModel {
         return plans.first { $0.productID == status.transaction.productID }
     }
 
-    var banner: SubscriptionBanner? { SubscriptionBanner(status: status, plan: statusPlan) }
+    var groupOwner: StoreTransaction? {
+        subscriptionTransactions.first {
+            $0.ownershipType == .purchased && $0.multiSeatInfo?.invitationManagement == .apple
+        }
+    }
+
+    var ownerPlan: StoreProduct? { plans.first { $0.productID == groupOwner?.productID } }
+
+    var currentSeats: Int? { groupOwner?.activeSeatCount(in: subscriptionTransactions) }
+
+    /// An individual subscriber already paid for their own seat this period.
+    func individualSeats(for product: StoreProduct) -> Int {
+        subscriptionTransactions.contains {
+            $0.productID == product.productID && $0.ownershipType == .purchased && $0.multiSeatInfo == nil
+        } ? 1 : 0
+    }
+
+    var ownerStatus: StoreSubscriptionStatus? {
+        guard let owner = groupOwner, status?.transaction.originalID == owner.originalID,
+              status?.transaction.ownershipType == .purchased else { return nil }
+        return status
+    }
+
+    var isAssignedMember: Bool {
+        guard !subscriptionTransactions.contains(where: { $0.ownershipType == .purchased }) else { return false }
+        // A revoked assignment can remain in status history after the customer loses access.
+        return subscriptionTransactions.contains(where: \.isAssigned) ||
+            (status?.transaction.isAssigned == true && status?.isActive == true)
+    }
+
+    var banner: SubscriptionBanner? {
+        guard !isAssignedMember, status?.transaction.isAssigned != true else { return nil }
+        return SubscriptionBanner(status: status, plan: statusPlan)
+    }
 
     /// Premium access: an active subscription, which includes a grace period, or the
     /// lifetime unlock.
     var hasPremium: Bool {
-        (status?.isActive ?? false) || entitledProductIDs.contains(Catalog.lifetime)
+        (status?.isActive ?? false) || !subscriptionTransactions.isEmpty || entitledProductIDs.contains(Catalog.lifetime)
     }
 
     /// Whether `product` is the plan the customer currently pays for.
@@ -107,11 +141,11 @@ final class PaywallModel {
             let products = try await backend.requestProducts(includingCache: false)
             plans = products.filter { $0.type.isAutoRenewableSubscription }
             extras = products.filter { !$0.type.isAutoRenewableSubscription }
+            await refreshStatus()
             phase = products.isEmpty ? .empty : .loaded
         } catch {
             phase = .failed(error.localizedDescription)
         }
-        await refreshStatus()
         if selectedPlanID == nil {
             // A returning customer sees the plan they had. A new one sees the plan with a
             // free trial, usually the one worth recommending.
@@ -121,7 +155,13 @@ final class PaywallModel {
 
     /// Re-reads entitlements and the group's status. Cheap enough to call after any event.
     func refreshStatus() async {
-        entitledProductIDs = await backend.entitlementProductIDs()
+        let entitled = await backend.entitlementProductIDs()
+        var grants: [StoreTransaction] = []
+        for plan in plans where entitled.contains(plan.productID) {
+            grants += await backend.currentEntitlements(for: plan.productID)
+        }
+        entitledProductIDs = entitled
+        subscriptionTransactions = grants
         guard let groupID else {
             status = nil
             return
@@ -133,10 +173,34 @@ final class PaywallModel {
     }
 
     private func observeChanges() async {
-        // Both loops run until `run()` is cancelled.
         async let statuses: Void = observeStatusUpdates()
         async let purchases: Void = observePurchasedProducts()
-        _ = await (statuses, purchases)
+        async let transactions: Void = observeTransactions()
+        _ = await (statuses, purchases, transactions)
+    }
+
+    // A partial refund or a seat revocation can change the group while the
+    // product remains entitled. In that case there is no purchasedProducts event.
+    private func observeTransactions() async {
+        guard let store = backend as? any ServerVerifiedPurchasesProtocol else { return }
+        for await transaction in store.transactionUpdates {
+            if transaction.productType.isAutoRenewableSubscription {
+                await refreshStatus()
+            } else if transaction.productType == .consumable {
+                creditCoins(transaction)
+            }
+        }
+    }
+
+    // The example's balance and transaction IDs live only for this model's lifetime.
+    // A real account needs a persistent ledger keyed by transaction ID.
+    private var creditedIDs: Set<UInt64> = []
+
+    private func creditCoins(_ transaction: StoreTransaction) {
+        guard transaction.productID == Catalog.coins, transaction.revocationDate == nil,
+              creditedIDs.insert(transaction.id).inserted else { return }
+        coinBalance += Catalog.coinsPerPurchase * transaction.purchasedQuantity
+        notice = nil
     }
 
     /// Renewals, billing failures, recoveries and refunds happen while the app is open,
@@ -160,26 +224,24 @@ final class PaywallModel {
     // MARK: Purchasing
 
     func purchase(_ product: StoreProduct, offer: PurchaseOptions? = nil) async {
-        guard purchasingProductID == nil else { return }
+        guard purchasingProductID == nil, !isAssignedMember else { return }
         purchasingProductID = product.productID
         defer { purchasingProductID = nil }
 
         var options = offer ?? .none
         options.simulatesAskToBuyInSandbox = simulatesAskToBuy
         do {
-            let (purchased, _) = try await backend.purchase(productID: product.productID, options: options)
+            let (purchased, transaction) = try await backend.purchase(productID: product.productID, options: options)
             notice = nil
             if purchased.type == .consumable {
-                // A real app credits consumables on its server, keyed by the transaction.
-                coinBalance += Catalog.coinsPerPurchase
+                creditCoins(transaction)
             }
             await load()
         } catch PurchasesError.purchaseCancelled {
             // The customer closed the payment sheet. That is a decision, not an error:
             // no alert, no log noise, the paywall simply stays as it was.
         } catch PurchasesError.purchasePending {
-            // Ask to Buy, or a payment that needs extra approval. The purchase is not lost:
-            // it arrives on `purchasedProducts` once approved, and `observeChanges` reloads.
+            // The transaction listener receives the result after approval.
             notice = Notice(
                 symbol: "hourglass",
                 title: "Waiting for approval",
@@ -236,9 +298,18 @@ final class PaywallModel {
         }
     }
 
+    func invite(from controller: UIViewController) async {
+        guard let groupOwner else { return }
+        do {
+            try await backend.showGroupInvitations(for: groupOwner, from: controller)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     /// Opens Apple's subscription settings, where a failing payment method is fixed.
     func manageSubscription() async {
-        guard let scene = UIApplication.shared.connectedScenes
+        guard !isAssignedMember, status?.transaction.isAssigned != true, let scene = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene })
             .first(where: { $0.activationState == .foregroundActive })
         else { return }

@@ -35,6 +35,8 @@ public struct StoreTransaction: Sendable {
         public static let purchased = OwnershipType(rawValue: "PURCHASED")
         /// A family member bought it and shares it through Family Sharing.
         public static let familyShared = OwnershipType(rawValue: "FAMILY_SHARED")
+        /// A seat holder assigned this entitlement to the customer.
+        public static let assigned = OwnershipType(rawValue: "ASSIGNED")
     }
 
     /// Why the transaction happened.
@@ -59,6 +61,8 @@ public struct StoreTransaction: Sendable {
         public let type: SubscriptionOffer.OfferType
         /// How the customer paid. `nil` when StoreKit does not report one.
         public let paymentMode: SubscriptionOffer.PaymentMode?
+        /// How long the offer lasts. `nil` when StoreKit does not report a known period.
+        public private(set) var period: StoreSubscriptionPeriod?
 
         public init(
             id: String?,
@@ -68,6 +72,13 @@ public struct StoreTransaction: Sendable {
             self.id = id
             self.type = type
             self.paymentMode = paymentMode
+        }
+
+        /// Returns a copy with the offer period for a test or preview.
+        public func withPeriod(_ period: StoreSubscriptionPeriod?) -> Offer {
+            var copy = self
+            copy.period = period
+            return copy
         }
     }
 
@@ -86,6 +97,8 @@ public struct StoreTransaction: Sendable {
         public static let developerIssue = RevocationReason(rawValue: 1)
         /// Refunded or revoked for any other reason.
         public static let other = RevocationReason(rawValue: 0)
+        /// The customer upgraded this individual purchase to a bundle.
+        public static let upgradedToBundle = RevocationReason(rawValue: 2)
     }
 
     /// What kind of revocation removed the entitlement.
@@ -137,6 +150,8 @@ public struct StoreTransaction: Sendable {
     public let id: UInt64
     /// Identifier of the original transaction for the product or subscription.
     public let originalID: UInt64
+    /// The app acquisition identifier shared with ``AppPurchaseInfo/appTransactionID``.
+    public private(set) var appTransactionID: String?
     /// The product this transaction is for.
     public let productID: String
     /// When the App Store charged the account.
@@ -170,12 +185,14 @@ public struct StoreTransaction: Sendable {
     /// Carried on the transaction so code handling ``PurchasesManager/transactionUpdates``
     /// can tell a consumable from a subscription without fetching the product.
     public let productType: ProductType
-    /// Whether the customer bought the product or has it through Family Sharing.
+    /// Whether the customer bought the product, received a seat, or has it through Family Sharing.
     public let ownershipType: OwnershipType
     /// The App Store environment that signed the transaction.
     public let environment: StoreEnvironment
     /// Whether this is a purchase or an automatic renewal.
     public let reason: Reason
+    /// More detail about why the transaction occurred. `nil` when StoreKit does not report it.
+    public private(set) var additionalTransactionReason: AdditionalTransactionReason?
     /// The subscription offer the transaction was bought with, if any.
     public let offer: Offer?
     /// Why the transaction was revoked. `nil` unless ``revocationDate`` is set.
@@ -184,6 +201,20 @@ public struct StoreTransaction: Sendable {
     public let revocationType: RevocationType?
     /// How a subscription with a commitment is billed. `nil` before OS 26.4.
     public let billingPlanType: BillingPlanType?
+    /// The commitment that applies to this subscription transaction. `nil` before OS 26.4.
+    public private(set) var commitmentInfo: CommitmentInfo?
+    /// Details about a multi-seat transaction. `nil` when StoreKit does not report them.
+    public private(set) var multiSeatInfo: MultiSeatInfo?
+    /// Product identifier of the bundle that includes this purchase, if any.
+    public private(set) var bundleProductID: String?
+    /// Subscription group identifier of the bundle, if any.
+    public private(set) var bundleSubscriptionGroupID: String?
+    /// Identifier of the bundle transaction, if any.
+    public private(set) var bundleTransactionID: String?
+    /// Identifier of the original bundle transaction, if any.
+    public private(set) var bundleOriginalTransactionID: String?
+    /// Original transaction identifier of the standalone product before a bundle upgrade.
+    public private(set) var previousOriginalTransactionID: UInt64?
     /// The three-letter ISO 3166-1 code of the storefront the purchase was made in
     /// (e.g. `"USA"`). Empty for a value you construct without one.
     public let storefrontCountryCode: String
@@ -200,6 +231,11 @@ public struct StoreTransaction: Sendable {
         ownershipType == .familyShared
     }
 
+    /// Whether the entitlement comes from a multi-seat assignment.
+    public var isAssigned: Bool {
+        ownershipType == .assigned
+    }
+
     // MARK: Initial methods
 
     /// Designated initializer. You don't create `StoreTransaction` this way in apps —
@@ -209,6 +245,7 @@ public struct StoreTransaction: Sendable {
         self.jwsRepresentation = jwsRepresentation
         id = transaction.id
         originalID = transaction.originalID
+        appTransactionID = transaction.appTransactionID
         productID = transaction.productID
         purchaseDate = transaction.purchaseDate
         originalPurchaseDate = transaction.originalPurchaseDate
@@ -227,18 +264,42 @@ public struct StoreTransaction: Sendable {
                 id: offer.id,
                 type: SubscriptionOffer.OfferType(transactionRawValue: offer.type.rawValue),
                 paymentMode: offer.paymentMode.map { SubscriptionOffer.PaymentMode(transactionRawValue: $0.rawValue) }
-            )
+            ).withPeriod(offer.period.flatMap(StoreSubscriptionPeriod.init))
         }
         revocationReason = transaction.revocationReason.map { RevocationReason(rawValue: $0.rawValue) }
-        // Both properties are new in 26.4 while the deployment target is 26.0. Earlier systems
-        // do not report them, so `nil` is the truth there, not a lossy fallback.
         if #available(iOS 26.4, macOS 26.4, tvOS 26.4, watchOS 26.4, visionOS 26.4, *) {
             revocationType = transaction.revocationType.map { RevocationType(rawValue: $0.rawValue) }
             billingPlanType = transaction.billingPlanType.map { BillingPlanType(rawValue: $0.rawValue) }
+            commitmentInfo = transaction.commitmentInfo.map {
+                CommitmentInfo(
+                    billingPeriodNumber: $0.billingPeriodNumber,
+                    totalBillingPeriods: $0.totalBillingPeriods,
+                    expirationDate: $0.expirationDate,
+                    price: $0.price
+                )
+            }
         } else {
             revocationType = nil
             billingPlanType = nil
         }
+        #if canImport(StoreKit, _version: 816.2.14)
+        // StoreKit back-deploys the bundle accessors to every supported OS.
+        bundleProductID = transaction.bundleProductID
+        bundleSubscriptionGroupID = transaction.bundleSubscriptionGroupID
+        bundleTransactionID = transaction.bundleTransactionID
+        bundleOriginalTransactionID = transaction.bundleOriginalTransactionID
+        previousOriginalTransactionID = transaction.previousOriginalTransactionID
+        if #available(iOS 27.3, macOS 27.3, tvOS 27.3, watchOS 27.3, visionOS 27.3, *) {
+            multiSeatInfo = transaction.multiSeatInfo.map {
+                MultiSeatInfo(
+                    invitationManagement: $0.invitationManagement.map { .init(rawValue: $0.rawValue) },
+                    priceTiers: $0.priceTiers.map { .init(price: $0.price, quantity: $0.quantity) },
+                    revokedSeatQuantity: $0.revokedSeatQuantity
+                )
+            }
+            additionalTransactionReason = transaction.additionalTransactionReason.map { .init(rawValue: $0.rawValue) }
+        }
+        #endif
         storefrontCountryCode = transaction.storefront.countryCode
         price = transaction.price
         currencyCode = transaction.currency?.identifier
@@ -300,6 +361,51 @@ public struct StoreTransaction: Sendable {
         self.price = price
         self.currencyCode = currencyCode
     }
+
+    /// Returns a copy with the app acquisition identifier for a test or preview.
+    public func withAppTransactionID(_ appTransactionID: String?) -> StoreTransaction {
+        var copy = self
+        copy.appTransactionID = appTransactionID
+        return copy
+    }
+
+    /// Returns a copy with the additional reason for a test or preview.
+    public func withAdditionalTransactionReason(_ reason: AdditionalTransactionReason?) -> StoreTransaction {
+        var copy = self
+        copy.additionalTransactionReason = reason
+        return copy
+    }
+
+    /// Returns a copy with the subscription commitment for a test or preview.
+    public func withCommitmentInfo(_ commitmentInfo: CommitmentInfo?) -> StoreTransaction {
+        var copy = self
+        copy.commitmentInfo = commitmentInfo
+        return copy
+    }
+
+    /// Returns a copy with the multi-seat details for a test or preview.
+    public func withMultiSeatInfo(_ multiSeatInfo: MultiSeatInfo?) -> StoreTransaction {
+        var copy = self
+        copy.multiSeatInfo = multiSeatInfo
+        return copy
+    }
+
+    /// Returns a copy with the bundle fields for a test or preview. Omitted fields become `nil`.
+    public func withBundleInfo(
+        bundleProductID: String? = nil,
+        bundleSubscriptionGroupID: String? = nil,
+        bundleTransactionID: String? = nil,
+        bundleOriginalTransactionID: String? = nil,
+        previousOriginalTransactionID: UInt64? = nil
+    ) -> StoreTransaction {
+        var copy = self
+        copy.bundleProductID = bundleProductID
+        copy.bundleSubscriptionGroupID = bundleSubscriptionGroupID
+        copy.bundleTransactionID = bundleTransactionID
+        copy.bundleOriginalTransactionID = bundleOriginalTransactionID
+        copy.previousOriginalTransactionID = previousOriginalTransactionID
+        return copy
+    }
 }
 
 // MARK: - Entitlement selection
@@ -307,20 +413,27 @@ public struct StoreTransaction: Sendable {
 extension StoreTransaction {
     /// Picks the transaction that ``PurchasesProtocol/currentEntitlement(for:)`` reports.
     ///
-    /// Revoked transactions are dropped. Of the rest, an own purchase wins over a
-    /// family-shared one: it cannot be withdrawn by someone else, and its date is the
-    /// customer's. Among equals the earliest ``purchaseDate`` wins, so the answer stays put
-    /// when another grant appears later; ``id`` breaks a remaining tie so the result never
-    /// depends on StoreKit's order.
+    /// Revoked transactions are dropped. A direct purchase takes precedence over a seat
+    /// assignment or Family Sharing. A seat assignment takes precedence over Family Sharing.
+    /// Among transactions with equal ownership priority, the earliest ``purchaseDate`` wins.
+    /// The ``id`` breaks a remaining tie so the result is independent of StoreKit's order.
     ///
     /// Kept apart from StoreKit so the rule can be tested with constructed values.
     static func preferredEntitlement(among candidates: [StoreTransaction]) -> StoreTransaction? {
         candidates
             .filter { $0.revocationDate == nil }
             .min { lhs, rhs in
-                if lhs.isFamilyShared != rhs.isFamilyShared { return !lhs.isFamilyShared }
+                if lhs.ownershipPriority != rhs.ownershipPriority { return lhs.ownershipPriority < rhs.ownershipPriority }
                 if lhs.purchaseDate != rhs.purchaseDate { return lhs.purchaseDate < rhs.purchaseDate }
                 return lhs.id < rhs.id
             }
+    }
+
+    private var ownershipPriority: Int {
+        switch ownershipType {
+        case .familyShared: 2
+        case .assigned: 1
+        default: 0
+        }
     }
 }

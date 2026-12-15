@@ -67,6 +67,14 @@ public struct PurchasesError: Error, Sendable {
         public static let purchaseNotAllowed = Code(rawValue: "purchaseNotAllowed")
         /// The requested quantity is outside what the App Store accepts.
         public static let invalidQuantity = Code(rawValue: "invalidQuantity")
+        /// The requested options cannot be combined for this purchase.
+        public static let invalidPurchaseOptions = Code(rawValue: "invalidPurchaseOptions")
+        /// The product does not offer the requested billing plan for this purchase.
+        public static let billingPlanUnavailable = Code(rawValue: "billingPlanUnavailable")
+        /// The product does not support multiseat purchases.
+        public static let multiSeatPurchaseDisabled = Code(rawValue: "multiSeatPurchaseDisabled")
+        /// This purchase would reduce the subscription's current seat count.
+        public static let seatReductionNotAllowed = Code(rawValue: "seatReductionNotAllowed")
         /// The account is not eligible for the offer that was requested.
         public static let ineligibleForOffer = Code(rawValue: "ineligibleForOffer")
         /// The offer in ``PurchaseOptions`` was rejected: unknown identifier, wrong price, bad
@@ -91,11 +99,9 @@ public struct PurchasesError: Error, Sendable {
         public static let notEntitled = Code(rawValue: "notEntitled")
         /// The device or OS does not support the requested operation.
         public static let unsupported = Code(rawValue: "unsupported")
-        /// The win-back offer identifier in ``PurchaseOptions/winBackOfferID`` is not one of
-        /// the product's win-back offers. The identifier is in ``PurchasesError/offerID``.
-        ///
-        /// Raised by the kit before StoreKit is asked, because StoreKit takes the offer itself,
-        /// not its identifier, and there is nothing to pass for an identifier that matches none.
+        /// No win-back offer with the identifier in ``PurchaseOptions/winBackOfferID`` is
+        /// available for the requested product and plan. The identifier is in
+        /// ``PurchasesError/offerID``.
         public static let offerNotFound = Code(rawValue: "offerNotFound")
         /// A failure without a dedicated code. The original error is in
         /// ``PurchasesError/underlyingError``.
@@ -118,7 +124,7 @@ public struct PurchasesError: Error, Sendable {
     public let code: Code
     /// The product identifier that StoreKit did not recognise. Set for ``Code/invalidProductID``.
     public let productID: String?
-    /// The win-back offer identifier the product does not have. Set for ``Code/offerNotFound``.
+    /// The requested offer identifier, when the offer could not be resolved for the purchase.
     public let offerID: String?
     /// The error this one was translated from.
     ///
@@ -156,6 +162,10 @@ public struct PurchasesError: Error, Sendable {
     public static var productUnavailable: Code { .productUnavailable }
     public static var purchaseNotAllowed: Code { .purchaseNotAllowed }
     public static var invalidQuantity: Code { .invalidQuantity }
+    public static var invalidPurchaseOptions: Code { .invalidPurchaseOptions }
+    public static var billingPlanUnavailable: Code { .billingPlanUnavailable }
+    public static var multiSeatPurchaseDisabled: Code { .multiSeatPurchaseDisabled }
+    public static var seatReductionNotAllowed: Code { .seatReductionNotAllowed }
     public static var ineligibleForOffer: Code { .ineligibleForOffer }
     public static var invalidOffer: Code { .invalidOffer }
     public static var paymentMethodBindingRequired: Code { .paymentMethodBindingRequired }
@@ -210,6 +220,16 @@ extension PurchasesError {
                error == .paymentMethodBindingConfigurationRequired {
                 return .paymentMethodBindingRequired
             }
+            #if canImport(StoreKit, _version: 816.2.14)
+            if #available(iOS 27.3, macOS 27.3, macCatalyst 27.3, tvOS 27.3, watchOS 27.3, visionOS 27.3, *) {
+                if error == .multiSeatPurchaseDisabled {
+                    return .multiSeatPurchaseDisabled
+                }
+                if error == .seatReductionNotAllowed {
+                    return .seatReductionNotAllowed
+                }
+            }
+            #endif
 
             return .unknown
         }
@@ -287,6 +307,14 @@ extension PurchasesError: LocalizedError {
             return "This account is not allowed to make purchases."
         case .invalidQuantity:
             return "The requested quantity is not allowed."
+        case .invalidPurchaseOptions:
+            return "The requested options cannot be combined for this purchase."
+        case .billingPlanUnavailable:
+            return "The requested billing plan is not available for this purchase."
+        case .multiSeatPurchaseDisabled:
+            return "This product does not support multiseat purchases."
+        case .seatReductionNotAllowed:
+            return "Use Manage Subscriptions to reduce the subscription's seat count."
         case .ineligibleForOffer:
             return "This account is not eligible for the requested offer."
         case .invalidOffer:
@@ -303,9 +331,9 @@ extension PurchasesError: LocalizedError {
             return "This operation is not supported on this device."
         case .offerNotFound:
             guard let offerID else {
-                return "The product has no win-back offer with the requested identifier."
+                return "The requested win-back offer is not available for this purchase."
             }
-            return "The product has no win-back offer with the identifier “\(offerID)”."
+            return "The win-back offer “\(offerID)” is not available for this purchase."
         case .unknown:
             // The wrapped error knows more about itself than the kit does.
             return underlyingError?.localizedDescription ?? "An unknown purchase error occurred."

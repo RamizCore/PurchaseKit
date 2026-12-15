@@ -63,6 +63,13 @@ public struct StoreProduct: Sendable {
     /// Win-back offers configured for the subscription, for customers whose subscription
     /// lapsed. Bought by identifier through ``PurchaseOptions/winBackOfferID``.
     public let winBackOffers: [SubscriptionOffer]
+    /// Whether the product supports a group purchase. StoreKit reports this from OS 27.3.
+    public private(set) var supportsMultiSeatPurchase: Bool?
+    /// Subscription plans reported from OS 26.4, including seat-based pricing from OS 27.3.
+    public private(set) var pricingTerms: [StorePricingTerms] = []
+    /// Components reported for a subscription bundle from OS 27.0.
+    /// StoreKit returns an empty list for subscription suites and other product types.
+    public private(set) var bundledSubscriptions: [StoreBundledSubscription] = []
 
     // MARK: Initial methods
 
@@ -85,6 +92,17 @@ public struct StoreProduct: Sendable {
         introductoryOffer = product.subscription?.introductoryOffer.flatMap(SubscriptionOffer.init)
         promotionalOffers = product.subscription?.promotionalOffers.compactMap(SubscriptionOffer.init) ?? []
         winBackOffers = product.subscription?.winBackOffers.compactMap(SubscriptionOffer.init) ?? []
+        if #available(iOS 26.4, macOS 26.4, tvOS 26.4, watchOS 26.4, visionOS 26.4, *) {
+            pricingTerms = product.subscription?.pricingTerms.map(StorePricingTerms.init) ?? []
+        }
+        #if canImport(StoreKit, _version: 816.2.14)
+        if #available(iOS 27.0, macOS 27.0, tvOS 27.0, watchOS 27.0, visionOS 27.0, *) {
+            bundledSubscriptions = product.subscription?.bundledSubscriptions.map(StoreBundledSubscription.init) ?? []
+        }
+        if #available(iOS 27.3, macOS 27.3, tvOS 27.3, watchOS 27.3, visionOS 27.3, *) {
+            supportsMultiSeatPurchase = product.supportsMultiSeatPurchase
+        }
+        #endif
     }
     /// Creates a value that is not backed by StoreKit.
     ///
@@ -133,6 +151,41 @@ public struct StoreProduct: Sendable {
         var copy = self
         copy.subscriptionGroupLevel = level.flatMap { $0 > 0 ? $0 : nil }
         return copy
+    }
+
+    /// Returns a copy with the multiseat capability to use in a test or preview.
+    public func withMultiSeatPurchaseSupport(_ supported: Bool?) -> StoreProduct {
+        var copy = self
+        copy.supportsMultiSeatPurchase = supported
+        return copy
+    }
+
+    /// Returns a copy with the billing plans to use in a test or preview.
+    public func withPricingTerms(_ terms: [StorePricingTerms]) -> StoreProduct {
+        var copy = self
+        copy.pricingTerms = terms
+        return copy
+    }
+
+    /// Returns a copy with the bundle contents to use in a test or preview.
+    public func withBundledSubscriptions(_ subscriptions: [StoreBundledSubscription]) -> StoreProduct {
+        var copy = self
+        copy.bundledSubscriptions = subscriptions
+        return copy
+    }
+
+    /// The regular full-period charge for the product's up-front group plan.
+    ///
+    /// Returns `nil` when StoreKit hasn't confirmed support or there is no unique seat-based
+    /// plan for the calculation. StoreKit calculates any prorated charge for adding seats.
+    public func totalPrice(forSeats seats: Int) -> Decimal? {
+        guard supportsMultiSeatPurchase == true else { return nil }
+        let groupPlans = pricingTerms.filter { terms in
+            guard terms.billingPlanType == .upFront, case .seatBased = terms.pricingModel else { return false }
+            return true
+        }
+        guard groupPlans.count == 1 else { return nil }
+        return groupPlans[0].totalPrice(forSeats: seats)
     }
 
     // MARK: Internal methods
