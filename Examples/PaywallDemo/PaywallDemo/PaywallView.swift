@@ -14,6 +14,8 @@ struct PaywallView: View {
     var switchScenario: (DemoScenario) -> Void = { _ in }
 
     @State private var bannerActionRunning = false
+    @State private var checkout: Checkout?
+    @State private var pendingPurchase: (product: StoreProduct, options: PurchaseOptions)?
 
     var body: some View {
         content
@@ -22,6 +24,15 @@ struct PaywallView: View {
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     ScenarioBadge(scenario: scenario)
+                }
+            }
+            .sheet(item: $checkout, onDismiss: {
+                guard let pendingPurchase else { return }
+                self.pendingPurchase = nil
+                Task { await model.purchase(pendingPurchase.product, offer: pendingPurchase.options) }
+            }) { selection in
+                CheckoutView(checkout: selection) { options in
+                    pendingPurchase = (selection.product, options)
                 }
             }
             .alert(
@@ -87,7 +98,22 @@ struct PaywallView: View {
                         .transition(.blurReplace)
                     }
 
-                    Header(hasPremium: model.hasPremium, isOnHold: model.status?.state == .inBillingRetryPeriod)
+                    if model.isAssignedMember {
+                        Text("Premium access through your group")
+                            .font(.title2.bold())
+                            .accessibilityIdentifier("group.assigned")
+                        Text("Your group organizer manages the subscription and invitations.")
+                            .foregroundStyle(.secondary)
+                    } else if let product = model.ownerPlan, let owner = model.groupOwner {
+                        GroupOwnerView(model: model, product: product) {
+                            if let count = model.currentSeats, count < Checkout.maximumSeats {
+                                checkout = .group(product, currentSeats: count)
+                            }
+                        }
+                        .id(owner.originalID)
+                    } else {
+                        Header(hasPremium: model.hasPremium, isOnHold: model.status?.state == .inBillingRetryPeriod)
+                    }
 
                     if let notice = model.notice {
                         NoticeView(notice: notice) { model.notice = nil }
@@ -98,12 +124,12 @@ struct PaywallView: View {
 
                     // A customer in grace period or billing retry still has a subscription.
                     // Offering them plans invites a second, duplicate purchase.
-                    if model.banner?.isRecoverable != true {
+                    if !model.isAssignedMember, model.groupOwner == nil, model.banner?.isRecoverable != true {
                         plans
                             .id(Self.plansAnchor)
                     }
 
-                    extras
+                    if !model.isAssignedMember { extras }
 
                     Button {
                         Task { await model.restore() }
@@ -118,10 +144,12 @@ struct PaywallView: View {
                     .font(.subheadline)
                     .disabled(model.isRestoring)
 
-                    Text("Subscriptions renew automatically until cancelled. Cancel anytime in Settings at least 24 hours before the end of the current period.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
+                    if !model.isAssignedMember {
+                        Text("Manage auto-renewal in your App Store subscription settings.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
@@ -135,8 +163,8 @@ struct PaywallView: View {
                     RecoveryAction(banner: banner, isWorking: bannerActionRunning) {
                         run { await model.manageSubscription() }
                     }
-                } else {
-                    CallToAction(model: model)
+                } else if !model.isAssignedMember, model.groupOwner == nil {
+                    CallToAction(model: model) { product in checkout = .commitment(product) }
                 }
             }
             .refreshable { await model.load() }
@@ -154,6 +182,22 @@ struct PaywallView: View {
                     isCurrent: model.isCurrentPlan(product)
                 ) {
                     model.selectedPlanID = product.productID
+                }
+                if product.supportsMultiSeatPurchase == true, product.totalPrice(forSeats: 2) != nil {
+                    Button("Buy for a Group", systemImage: "person.3") {
+                        checkout = .group(product, currentSeats: model.individualSeats(for: product))
+                    }
+                    .accessibilityIdentifier("group.select")
+                }
+                if product.monthlyCommitment != nil, !model.isCurrentPlan(product) {
+                    Button("Pay Monthly with a Commitment", systemImage: "calendar") {
+                        checkout = .commitment(product)
+                    }
+                    .accessibilityIdentifier("billing.selectCommitment")
+                }
+                if model.isCurrentPlan(product), model.status?.transaction.billingPlanType == .monthly,
+                   let terms = product.monthlyCommitment {
+                    Text(terms).font(.subheadline).accessibilityIdentifier("billing.commitment")
                 }
             }
         }
@@ -260,12 +304,17 @@ private struct RecoveryAction: View {
 /// The purchase button for the selected plan, pinned above the home indicator.
 private struct CallToAction: View {
     let model: PaywallModel
+    let reviewCommitment: (StoreProduct) -> Void
 
     var body: some View {
         if let plan {
             VStack(spacing: 8) {
                 Button {
-                    Task { await model.purchase(plan) }
+                    if plan.requiresMonthlyCommitment {
+                        reviewCommitment(plan)
+                    } else {
+                        Task { await model.purchase(plan) }
+                    }
                 } label: {
                     ZStack {
                         Text(title(for: plan)).opacity(isPurchasing ? 0 : 1)
@@ -278,6 +327,7 @@ private struct CallToAction: View {
                 .buttonStyle(.glassProminent)
                 .controlSize(.large)
                 .disabled(isCurrent || isPurchasing)
+                .accessibilityIdentifier("plan.purchase")
 
                 Text(finePrint(for: plan))
                     .font(.caption)
@@ -300,6 +350,7 @@ private struct CallToAction: View {
 
     private func title(for plan: StoreProduct) -> String {
         if isCurrent { return "Your Current Plan" }
+        if plan.requiresMonthlyCommitment { return "Review Monthly Payments" }
         if let offer = model.introOffer(for: plan), offer.paymentMode == .freeTrial {
             return "Start Free Trial"
         }
@@ -308,6 +359,8 @@ private struct CallToAction: View {
     }
 
     private func finePrint(for plan: StoreProduct) -> String {
+        if plan.requiresMonthlyCommitment || (isCurrent && model.status?.transaction.billingPlanType == .monthly),
+           let terms = plan.monthlyCommitment { return terms }
         if let offer = model.introOffer(for: plan) {
             return "\(OfferText.describe(offer, then: plan)). Cancel anytime."
         }
@@ -416,6 +469,8 @@ private struct ScenarioBadge: View {
 // no simulator account, no network.
 
 #Preview("New customer") { PaywallPreview(.newCustomer) }
+#Preview("Group owner") { PaywallPreview(.groupOwner) }
+#Preview("Assigned member") { PaywallPreview(.assignedMember) }
 #Preview("Subscribed") { PaywallPreview(.subscribed) }
 #Preview("Grace period") { PaywallPreview(.gracePeriod) }
 #Preview("Billing retry") { PaywallPreview(.billingRetry) }

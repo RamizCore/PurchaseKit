@@ -81,6 +81,39 @@ jobs:
           # Building it catches a public API change that breaks clients but not the tests.
           xcodebuild build -project Examples/PaywallDemo/PaywallDemo.xcodeproj -scheme PaywallDemo -destination generic/platform=iOS\ Simulator CODE_SIGNING_ALLOWED=NO
 
+      - name: Test local StoreKit and paywall scenarios
+        run: |
+          # Swift Testing UI automation requires Xcode 27.3. Keep the client build
+          # above on older runners and report when the simulator suite cannot run.
+          python3 - <<'PY'
+          import json, re, subprocess, sys
+
+          def output(*args):
+              return subprocess.check_output(args, text=True)
+
+          version = re.match(r"Xcode (\d+)\.(\d+)", output("xcodebuild", "-version"))
+          if version and tuple(map(int, version.groups())) < (27, 3):
+              print("::warning::PaywallDemo tests require Xcode 27.3 or later")
+              sys.exit(0)
+
+          devices = json.loads(output("xcrun", "simctl", "list", "devices", "available", "-j"))["devices"]
+          phones = []
+          for runtime, entries in devices.items():
+              if ".iOS-" not in runtime:
+                  continue
+              os_version = tuple(map(int, runtime.split(".iOS-")[1].split("-")))
+              if os_version >= (27, 3):
+                  phones.extend((os_version, d["udid"]) for d in entries if d["name"].startswith("iPhone"))
+          if not phones:
+              sys.exit("No available iPhone simulator running iOS 27.3 or later")
+
+          subprocess.run([
+              "xcodebuild", "test", "-project", "Examples/PaywallDemo/PaywallDemo.xcodeproj",
+              "-scheme", "PaywallDemo", "-destination", "platform=iOS Simulator,id=" + max(phones)[1],
+              "-parallel-testing-enabled", "NO"
+          ], check=True)
+          PY
+
       - name: Generate DocC
         run: |
          mkdir -p docs

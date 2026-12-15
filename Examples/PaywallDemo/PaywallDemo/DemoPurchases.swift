@@ -14,6 +14,8 @@ enum DemoScenario: String, CaseIterable, Identifiable, Sendable {
     case live
     case newCustomer
     case subscribed
+    case groupOwner
+    case assignedMember
     case gracePeriod
     case billingRetry
     case expiredCancelled
@@ -26,6 +28,8 @@ enum DemoScenario: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .live: "Live StoreKit"
         case .newCustomer: "New Customer"
+        case .groupOwner: "Group Owner"
+        case .assignedMember: "Assigned Member"
         case .subscribed: "Subscribed"
         case .gracePeriod: "Grace Period"
         case .billingRetry: "Billing Retry"
@@ -39,6 +43,8 @@ enum DemoScenario: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .live: "bolt.horizontal.fill"
         case .newCustomer: "person.crop.circle.badge.plus"
+        case .groupOwner: "person.3.fill"
+        case .assignedMember: "person.crop.circle.badge.checkmark"
         case .subscribed: "checkmark.seal"
         case .gracePeriod: "creditcard.trianglebadge.exclamationmark"
         case .billingRetry: "pause.circle"
@@ -73,6 +79,7 @@ final class DemoPurchases: PurchasesBackend {
     private struct State {
         var status: StoreSubscriptionStatus?
         var entitled: Set<String> = []
+        var subscriptionTransactions: [StoreTransaction] = []
         var hasUsedIntroOffer = false
         var purchaseContinuations: [UUID: AsyncStream<PurchasedProductEvent>.Continuation] = [:]
         var statusContinuations: [UUID: AsyncStream<StoreSubscriptionStatus>.Continuation] = [:]
@@ -88,6 +95,7 @@ final class DemoPurchases: PurchasesBackend {
         var initial = State(status: status, hasUsedIntroOffer: status != nil)
         if status?.isActive == true, let productID = status?.transaction.productID {
             initial.entitled.insert(productID)
+            initial.subscriptionTransactions = status.map { [$0.transaction] } ?? []
         }
         state = Mutex(initial)
         self.delay = delay
@@ -118,14 +126,35 @@ final class DemoPurchases: PurchasesBackend {
             throw PurchasesError(.offerNotFound, productID: productID, offerID: offerID)
         }
 
-        let transaction = Self.transaction(for: product, purchased: .now)
-        let (purchaseListeners, statusListeners, status) = state.withLock { state in
-            if product.type != .consumable {
-                state.entitled.insert(productID)
+        let (transaction, purchaseListeners, statusListeners, status) = state.withLock { state in
+            let prior = state.subscriptionTransactions
+            let owner = prior.first { $0.productID == productID && $0.ownershipType == .purchased }
+            let currentSeats = owner.map { $0.activeSeatCount(in: prior) ?? 1 } ?? 0
+            let addingSeats = options.seats != nil && currentSeats > 0
+            var transaction = Self.transaction(
+                for: product, purchased: .now,
+                originalID: addingSeats ? owner?.originalID : nil,
+                quantity: options.seats.map { $0 - currentSeats } ?? 1,
+                billingPlan: options.billingPlanType,
+                expirationDate: addingSeats ? owner?.expirationDate : nil
+            )
+            if options.seats != nil {
+                transaction = transaction.withMultiSeatInfo(.init(invitationManagement: .apple))
             }
+            if addingSeats { transaction = transaction.withAdditionalTransactionReason(.seatAddition) }
+            let newlyEntitled = product.type != .consumable && state.entitled.insert(productID).inserted
             if product.type.isAutoRenewableSubscription {
                 // A new subscription replaces whatever plan in the group came before.
                 state.entitled.subtract(Self.subscriptionIDs.subtracting([productID]))
+                if addingSeats {
+                    // Converting an individual subscription carries its original paid seat into the group.
+                    let groupGrants = prior.map { grant in
+                        grant.multiSeatInfo == nil ? grant.withMultiSeatInfo(.init(invitationManagement: .apple)) : grant
+                    }
+                    state.subscriptionTransactions = groupGrants + [transaction]
+                } else {
+                    state.subscriptionTransactions = [transaction]
+                }
                 state.hasUsedIntroOffer = true
                 state.status = StoreSubscriptionStatus(
                     state: .subscribed,
@@ -135,14 +164,19 @@ final class DemoPurchases: PurchasesBackend {
                     autoRenewProductID: productID,
                     renewalDate: transaction.expirationDate
                 )
+                .withRenewalQuantity(options.seats)
+                .withRenewalPrice(options.seats.flatMap { product.totalPrice(forSeats: $0) })
+                .withCurrencyCode(product.currencyCode)
             }
             return (
-                Array(state.purchaseContinuations.values),
+                transaction,
+                newlyEntitled ? Array(state.purchaseContinuations.values) : [],
                 Array(state.statusContinuations.values),
                 state.status
             )
         }
-        let purchased = Self.products(entitled: [productID]).first { $0.productID == productID } ?? product
+        let entitled: Set<String> = product.type == .consumable ? [] : [productID]
+        let purchased = Self.products(entitled: entitled).first { $0.productID == productID } ?? product
         purchaseListeners.forEach { $0.yield(PurchasedProductEvent(product: purchased)) }
         if product.type.isAutoRenewableSubscription, let status {
             statusListeners.forEach { $0.yield(status) }
@@ -156,6 +190,10 @@ final class DemoPurchases: PurchasesBackend {
 
     func hasEntitlement(for productID: String) async -> Bool {
         state.withLock { $0.entitled.contains(productID) }
+    }
+
+    func currentEntitlements(for productID: String) async -> [StoreTransaction] {
+        state.withLock { $0.subscriptionTransactions.filter { $0.productID == productID } }
     }
 
     func entitlementProductIDs() async -> Set<String> {
@@ -209,6 +247,17 @@ final class DemoPurchases: PurchasesBackend {
     }
 
     @MainActor
+    func showGroupInvitations(for transaction: StoreTransaction, from controller: UIViewController) async throws {
+        let alert = UIAlertController(
+            title: "Group Invitations",
+            message: "In Live StoreKit, Apple opens its invitation sheet here. This simulated group has no real invitees.",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "Done", style: .default))
+        controller.present(alert, animated: true)
+    }
+
+    @MainActor
     func showManageSubscriptions(in scene: UIWindowScene, groupID: String?) async throws {
         try await Task.sleep(for: delay)
         // Pretend the customer fixed their card in Settings. A billing problem resolves into
@@ -229,6 +278,7 @@ final class DemoPurchases: PurchasesBackend {
                 autoRenewProductID: transaction.productID,
                 renewalDate: transaction.expirationDate
             )
+            state.subscriptionTransactions = [transaction]
             state.status = renewed
             state.entitled.insert(transaction.productID)
             return (Array(state.statusContinuations.values), renewed)
@@ -253,7 +303,7 @@ extension DemoPurchases {
     private static let month = StoreSubscriptionPeriod(value: 1, unit: .month)
     private static let year = StoreSubscriptionPeriod(value: 1, unit: .year)
 
-    /// The same catalog as `PaywallDemo.storekit`, built by hand.
+    /// The local catalog plus simulated group pricing and monthly instalments.
     static func products(entitled: Set<String>) -> [StoreProduct] {
         [
             StoreProduct(
@@ -276,7 +326,22 @@ extension DemoPurchases {
                     period: StoreSubscriptionPeriod(value: 3, unit: .day),
                     periodCount: 1
                 )
-            ),
+            ).withPricingTerms([
+                .init(
+                    billingPlanType: .upFront,
+                    pricingModel: .singlePrice(
+                        billingInfo: .init(price: 39.99, displayPrice: "$39.99", period: year),
+                        commitmentInfo: .init(price: 39.99, displayPrice: "$39.99", period: year)
+                    )
+                ),
+                .init(
+                    billingPlanType: .monthly,
+                    pricingModel: .singlePrice(
+                        billingInfo: .init(price: 3.99, displayPrice: "$3.99", period: month),
+                        commitmentInfo: .init(price: 47.88, displayPrice: "$47.88", period: year)
+                    )
+                )
+            ]),
             StoreProduct(
                 productID: Catalog.premiumMonthly,
                 type: .autoRenewable,
@@ -310,7 +375,14 @@ extension DemoPurchases {
                         periodCount: 3
                     )
                 ]
-            ),
+            ).withMultiSeatPurchaseSupport(true).withPricingTerms([
+                .init(billingPlanType: .upFront, pricingModel: .seatBased([
+                    .init(minimumSeats: 1, maximumSeats: 1,
+                          billingInfo: .init(price: 4.99, displayPrice: "$4.99", period: month)),
+                    .init(minimumSeats: 2, maximumSeats: nil,
+                          billingInfo: .init(price: 2.99, displayPrice: "$2.99", period: month))
+                ]))
+            ]),
             StoreProduct(
                 productID: Catalog.lifetime,
                 type: .nonConsumable,
@@ -334,7 +406,11 @@ extension DemoPurchases {
         ]
     }
 
-    private static func transaction(for product: StoreProduct, purchased: Date) -> StoreTransaction {
+    private static func transaction(
+        for product: StoreProduct, purchased: Date, originalID: UInt64? = nil,
+        quantity: Int = 1, billingPlan: StoreTransaction.BillingPlanType? = nil,
+        expirationDate: Date? = nil
+    ) -> StoreTransaction {
         let calendar = Calendar.current
         let expiration: Date? = switch product.subscriptionPeriod?.unit {
         case .year?: calendar.date(byAdding: .year, value: 1, to: purchased)
@@ -346,9 +422,12 @@ extension DemoPurchases {
             productID: product.productID,
             productType: product.type,
             purchaseDate: purchased,
-            expirationDate: expiration,
+            originalID: originalID,
+            expirationDate: expirationDate ?? expiration,
+            purchasedQuantity: quantity,
             subscriptionGroupID: product.subscriptionGroupID,
-            environment: .xcode
+            environment: .xcode,
+            billingPlanType: billingPlan
         )
     }
 
@@ -375,6 +454,23 @@ extension DemoPurchases {
         switch scenario {
         case .live, .newCustomer:
             return nil
+
+        case .groupOwner, .assignedMember:
+            let isOwner = scenario == .groupOwner
+            let transaction = StoreTransaction(
+                id: 2_000_000_002, productID: Catalog.premiumMonthly, productType: .autoRenewable,
+                purchaseDate: now.addingTimeInterval(-10 * day), expirationDate: now.addingTimeInterval(20 * day),
+                purchasedQuantity: isOwner ? 3 : 1, subscriptionGroupID: groupID,
+                ownershipType: isOwner ? .purchased : .assigned, environment: .xcode
+            ).withMultiSeatInfo(.init(invitationManagement: .apple))
+            return StoreSubscriptionStatus(
+                state: .subscribed, groupID: groupID, transaction: transaction,
+                willAutoRenew: isOwner, autoRenewProductID: isOwner ? Catalog.premiumMonthly : nil,
+                renewalDate: isOwner ? transaction.expirationDate : nil
+            )
+            .withRenewalQuantity(isOwner ? 2 : nil)
+            .withRenewalPrice(isOwner ? 7.98 : nil)
+            .withCurrencyCode(isOwner ? "USD" : nil)
 
         case .subscribed:
             let transaction = monthly(purchased: now.addingTimeInterval(-10 * day), expires: now.addingTimeInterval(20 * day))

@@ -8,8 +8,7 @@
 public import Foundation
 import StoreKit
 
-/// A discount a subscription product can be bought with: an introductory, promotional or
-/// win-back offer.
+/// A discount a subscription product can be bought with.
 ///
 /// Mirrors `Product.SubscriptionOffer`, which has no public initializer, so a paywall that
 /// shows offers can be previewed and tested with values built by hand.
@@ -41,6 +40,8 @@ public struct SubscriptionOffer: Hashable, Sendable {
         public static let winBack = OfferType(rawValue: "winBack")
         /// Redeemed with an offer code. Seen only on transactions; a product never lists one.
         public static let code = OfferType(rawValue: "code")
+        /// Offered to an existing subscriber to encourage them to keep subscribing.
+        public static let retention = OfferType(rawValue: "retention")
     }
 
     /// How the customer pays during the offer.
@@ -152,6 +153,8 @@ extension SubscriptionOffer.OfferType {
             self = .code
         case 4:
             self = .winBack
+        case 5:
+            self = .retention
         default:
             self.init(rawValue: String(transactionRawValue))
         }

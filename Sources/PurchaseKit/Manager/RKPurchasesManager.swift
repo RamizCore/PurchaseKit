@@ -91,6 +91,8 @@ public actor PurchasesManager: ServerVerifiedPurchasesProtocol {
     /// A nil ID reads the complete list. A specific ID keeps the lookup scoped to one product.
     typealias EntitlementSource = @Sendable (String?) -> any AsyncSequence<StoreTransaction, Never>
     let verifiedEntitlements: EntitlementSource
+    typealias HistorySource = @Sendable (String) -> any AsyncSequence<StoreTransaction, Never>
+    private let verifiedHistory: HistorySource
     /// Configured identifiers StoreKit did not return on the last successful fetch by
     /// ``requestProducts(includingCache:)``.
     ///
@@ -120,11 +122,13 @@ public actor PurchasesManager: ServerVerifiedPurchasesProtocol {
         identifiers: [String],
         finishing finishPolicy: FinishPolicy,
         nonRenewingEntitlement: (@Sendable (StoreTransaction) -> Bool)? = nil,
-        verifiedEntitlements: @escaping EntitlementSource = PurchasesManager.storeKitEntitlements
+        verifiedEntitlements: @escaping EntitlementSource = PurchasesManager.storeKitEntitlements,
+        verifiedHistory: @escaping HistorySource = PurchasesManager.storeKitHistory
     ) {
         self.finishPolicy = finishPolicy
         self.nonRenewingEntitlement = nonRenewingEntitlement
         self.verifiedEntitlements = verifiedEntitlements
+        self.verifiedHistory = verifiedHistory
         // Keep the caller's order but drop repeats: the order is what `requestProducts`
         // returns, and a duplicated identifier would surface the same product twice.
         var seen: Set<String> = []
@@ -358,6 +362,23 @@ public actor PurchasesManager: ServerVerifiedPurchasesProtocol {
             throw PurchasesError(.unhandledPurchaseResult)
         }
     }
+    /// Process a direct offer-code result without duplicating it on transactionUpdates.
+    /// StoreKit can redeliver an unfinished transaction on a subsequent launch.
+    func processRedemption(_ result: VerificationResult<Transaction>) async throws -> StoreTransaction {
+        let transaction = try checkVerified(result)
+        let stored = StoreTransaction(transaction: transaction, jwsRepresentation: result.jwsRepresentation)
+        return await completeRedemption(stored) { await transaction.finish() }
+    }
+
+    func completeRedemption(
+        _ verified: StoreTransaction,
+        finish: @Sendable () async -> Void
+    ) async -> StoreTransaction {
+        if finishPolicy == .automatic { await finish() }
+        await refreshEntitlements()
+        return verified
+    }
+
     /// Record every completed purchase, emitting only a transition into access.
     func recordPurchase(
         _ product: StoreProduct,
@@ -376,7 +397,9 @@ public actor PurchasesManager: ServerVerifiedPurchasesProtocol {
 
     /// Applies to a verified purchase or a verified current entitlement, never to history.
     nonisolated func grantsEntitlement(_ transaction: StoreTransaction) -> Bool {
-        guard transaction.revocationDate == nil, transaction.productType != .consumable else { return false }
+        guard transaction.revocationDate == nil, !transaction.isUpgraded, transaction.productType != .consumable else {
+            return false
+        }
         guard transaction.productType == .nonRenewable else { return true }
 
         return nonRenewingEntitlement?(transaction) ?? true
@@ -386,10 +409,16 @@ public actor PurchasesManager: ServerVerifiedPurchasesProtocol {
         _ productID: String?
     ) -> any AsyncSequence<StoreTransaction, Never> {
         let results = productID.map { Transaction.currentEntitlements(for: $0) } ?? Transaction.currentEntitlements
-        return results.compactMap { result in
-            guard case .verified(let transaction) = result else { return nil }
-            return StoreTransaction(transaction: transaction, jwsRepresentation: result.jwsRepresentation)
-        }
+        return results.compactMap(verifiedTransaction)
+    }
+
+    private nonisolated static func storeKitHistory(_ productID: String) -> any AsyncSequence<StoreTransaction, Never> {
+        Transaction.all(for: productID).compactMap(verifiedTransaction)
+    }
+
+    private nonisolated static func verifiedTransaction(_ result: VerificationResult<Transaction>) -> StoreTransaction? {
+        guard case .verified(let transaction) = result else { return nil }
+        return StoreTransaction(transaction: transaction, jwsRepresentation: result.jwsRepresentation)
     }
     /// Syncs with the App Store and refreshes current entitlements.
     ///
@@ -431,9 +460,9 @@ public actor PurchasesManager: ServerVerifiedPurchasesProtocol {
     /// when nothing does.
     ///
     /// Reads `Transaction.currentEntitlements(for:)` and, like ``hasEntitlement(for:)``,
-    /// brings the cached flag into line with the answer. Unverified and revoked transactions
-    /// are skipped; of the rest, the customer's own purchase wins over a family-shared one,
-    /// then the earliest ``StoreTransaction/purchaseDate``.
+    /// brings the cached flag into line with the answer. The manager prefers the customer's
+    /// own purchase, then an assigned seat, then Family Sharing. Among equal grants, the
+    /// earliest ``StoreTransaction/purchaseDate`` wins.
     public func currentEntitlement(for productID: String) async -> StoreTransaction? {
         // Every entitlement is collected rather than stopping at the first, unlike
         // `hasEntitlement(for:)`: which one is returned matters here, and StoreKit's order
@@ -443,6 +472,29 @@ public actor PurchasesManager: ServerVerifiedPurchasesProtocol {
         syncCachedFlag(for: productID, isEntitled: entitlement != nil)
 
         return entitlement
+    }
+
+    /// Reads current access first. When the owner has added seats, StoreKit can
+    /// return only the latest charge. Include verified charges for that same period.
+    /// Purchase history alone can never establish access.
+    public func currentEntitlements(for productID: String) async -> [StoreTransaction] {
+        var grants = await entitlementCandidates(for: productID).filter(grantsEntitlement)
+        let additions = grants.filter { $0.isGroupPurchase && $0.additionalTransactionReason == .seatAddition }
+        if !additions.isEmpty {
+            var charges: [StoreTransaction] = []
+            for await transaction in verifiedHistory(productID) {
+                if additions.contains(where: { $0.sharesGroupPeriod(with: transaction) }) {
+                    charges.append(transaction)
+                }
+            }
+            // Access can expire or be withdrawn while reading the history.
+            grants = await entitlementCandidates(for: productID).filter(grantsEntitlement)
+            let owners = grants.filter { $0.isGroupPurchase && $0.additionalTransactionReason == .seatAddition }
+            grants += charges.filter { charge in owners.contains { $0.sharesGroupPeriod(with: charge) } }
+        }
+        let current = StoreTransaction.uniqueGrants(grants)
+        syncCachedFlag(for: productID, isEntitled: !current.isEmpty)
+        return current
     }
     /// Sets the cached product's flag to `isEntitled`, emitting a
     /// ``PurchasedProductEvent`` only when the product has just become entitled.

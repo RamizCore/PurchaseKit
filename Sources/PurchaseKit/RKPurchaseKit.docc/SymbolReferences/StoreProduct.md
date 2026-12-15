@@ -21,6 +21,10 @@ Normally the kit builds these for you from `StoreKit.Product`, and ``StoreProduc
 - ``StoreProduct/introductoryOffer`` – the free trial or intro price, if configured
 - ``StoreProduct/promotionalOffers`` – offers you sign on your server and pass in ``PurchaseOptions``
 - ``StoreProduct/winBackOffers`` – offers for customers whose subscription has lapsed
+- ``StoreProduct/pricingTerms`` – available billing plans, commitment totals, and seat pricing
+- ``StoreProduct/supportsMultiSeatPurchase`` – whether StoreKit reports support for seat purchases
+- ``StoreProduct/totalPrice(forSeats:)`` – full-period price across seat tiers, when supported
+- ``StoreProduct/bundledSubscriptions`` – the subscription components of a bundle
 
 > Tip: For auto-renewable subscriptions, `subscriptionGroupID` helps you select the “best” active subscription within a group (see ``PurchasesManager/activeSubscription(inGroup:)``).
 
@@ -33,6 +37,10 @@ Normally the kit builds these for you from `StoreKit.Product`, and ``StoreProduc
 `currencyCode` is required: a price without a currency cannot be formatted or reported
 correctly, and no default would be right for every storefront. The subscription fields
 default to `nil` and empty arrays.
+
+Use ``StoreProduct/withPricingTerms(_:)``, ``StoreProduct/withMultiSeatPurchaseSupport(_:)``,
+and ``StoreProduct/withBundledSubscriptions(_:)`` to add 4.2.0 metadata to a mock or preview.
+See <doc:GroupPurchases> for seat pricing and supported platforms.
 
 ```swift
 let monthly = StoreProduct(

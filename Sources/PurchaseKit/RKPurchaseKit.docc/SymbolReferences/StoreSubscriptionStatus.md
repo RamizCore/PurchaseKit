@@ -44,6 +44,11 @@ needs a `default` branch and a future StoreKit value does not break your build.
 
 See <doc:Subscriptions>.
 
+Use ``renewalQuantity`` and ``multiSeatInfo`` for the scheduled seat count and seat pricing
+at renewal. Use current entitlements for the active seat count. See <doc:GroupPurchases>.
+The public initializer still builds a fixture with the original fields. Copy methods such
+as ``withRenewalQuantity(_:)`` and ``withCommitmentInfo(_:)`` add the details needed in a test.
+
 ## Topics
 
 ### State
@@ -61,6 +66,13 @@ See <doc:Subscriptions>.
 - ``willAutoRenew``
 - ``autoRenewProductID``
 - ``renewalDate``
+- ``renewalQuantity``
+- ``multiSeatInfo``
+- ``renewalBillingPlanType``
+- ``commitmentInfo``
+- ``renewalPrice``
+- ``currencyCode``
+- ``offer``
 - ``expirationReason``
 - ``ExpirationReason``
 
@@ -70,3 +82,4 @@ See <doc:Subscriptions>.
 
 ### Server verification
 - ``renewalInfoJWS``
+- ``appTransactionID``

@@ -101,10 +101,9 @@ public protocol PurchasesProtocol: Sendable {
     /// importing StoreKit. The transaction is the App Store's, so it survives a reinstall and
     /// is the same on every device signed in to the account.
     ///
-    /// Unverified and revoked transactions are skipped. When several remain - a family member
-    /// shares the product the customer also bought - the customer's own purchase wins over a
-    /// family-shared one, and among equals the earliest ``StoreTransaction/purchaseDate``
-    /// wins, so the answer does not move when a second grant appears later.
+    /// Unverified, revoked and upgraded transactions are skipped. A direct purchase takes
+    /// priority over an assigned seat, followed by Family Sharing. Among equal grants,
+    /// the earliest ``StoreTransaction/purchaseDate`` wins.
     ///
     /// A default implementation returns `nil`, so conformers written before 4.1 keep
     /// compiling. A stand-in that reports an entitlement from ``hasEntitlement(for:)``
@@ -112,6 +111,10 @@ public protocol PurchasesProtocol: Sendable {
     ///
     /// - Parameter productID: Product identifier to look up.
     func currentEntitlement(for productID: String) async -> StoreTransaction?
+    /// All verified grants for this product, including the separate charges for seats
+    /// added during the current billing period. An earlier conformer that implements
+    /// only ``currentEntitlement(for:)`` returns at most that single grant.
+    func currentEntitlements(for productID: String) async -> [StoreTransaction]
     /// Returns the set of all product identifiers for which the user has an active entitlement.
     ///
     /// Includes grace periods and applies the same rules as ``hasEntitlement(for:)``.
@@ -162,6 +165,11 @@ public extension PurchasesProtocol {
     /// answers ``PurchasesProtocol/hasEntitlement(for:)`` with `true`.
     func currentEntitlement(for productID: String) async -> StoreTransaction? {
         nil
+    }
+
+    func currentEntitlements(for productID: String) async -> [StoreTransaction] {
+        guard let current = await currentEntitlement(for: productID) else { return [] }
+        return [current]
     }
 }
 

@@ -8,12 +8,37 @@
 
 /* Begin PBXBuildFile section */
 		7B0000000000000000000042 /* RKPurchaseKit in Frameworks */ = {isa = PBXBuildFile; productRef = 7B0000000000000000000041 /* RKPurchaseKit */; };
+		7B000000000000000000010B /* PaywallDemo.storekit in Resources */ = {isa = PBXBuildFile; fileRef = 7B0000000000000000000007 /* PaywallDemo.storekit */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		7B0000000000000000000107 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 7B0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7B0000000000000000000010;
+			remoteInfo = PaywallDemo;
+		};
+		7B0000000000000000000207 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 7B0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7B0000000000000000000010;
+			remoteInfo = PaywallDemo;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXTargetDependency section */
+		7B0000000000000000000106 /* PBXTargetDependency */ = {isa = PBXTargetDependency; target = 7B0000000000000000000010 /* PaywallDemo */; targetProxy = 7B0000000000000000000107 /* PBXContainerItemProxy */; };
+		7B0000000000000000000206 /* PBXTargetDependency */ = {isa = PBXTargetDependency; target = 7B0000000000000000000010 /* PaywallDemo */; targetProxy = 7B0000000000000000000207 /* PBXContainerItemProxy */; };
+/* End PBXTargetDependency section */
 
 /* Begin PBXFileReference section */
 		7B0000000000000000000006 /* PaywallDemo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PaywallDemo.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7B0000000000000000000007 /* PaywallDemo.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; path = PaywallDemo.storekit; sourceTree = "<group>"; };
 		7B0000000000000000000008 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
+		7B0000000000000000000101 /* PaywallDemoTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PaywallDemoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		7B0000000000000000000201 /* PaywallDemoUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PaywallDemoUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -22,6 +47,8 @@
 			path = PaywallDemo;
 			sourceTree = "<group>";
 		};
+		7B0000000000000000000102 /* PaywallDemoTests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = PaywallDemoTests; sourceTree = "<group>"; };
+		7B0000000000000000000202 /* PaywallDemoUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = PaywallDemoUITests; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -33,6 +60,18 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7B0000000000000000000104 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7B0000000000000000000204 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -42,6 +81,8 @@
 				7B0000000000000000000008 /* README.md */,
 				7B0000000000000000000007 /* PaywallDemo.storekit */,
 				7B0000000000000000000004 /* PaywallDemo */,
+				7B0000000000000000000102 /* PaywallDemoTests */,
+				7B0000000000000000000202 /* PaywallDemoUITests */,
 				7B0000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -49,6 +90,8 @@
 		7B0000000000000000000003 /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				7B0000000000000000000101 /* PaywallDemoTests.xctest */,
+				7B0000000000000000000201 /* PaywallDemoUITests.xctest */,
 				7B0000000000000000000006 /* PaywallDemo.app */,
 			);
 			name = Products;
@@ -80,6 +123,46 @@
 			productReference = 7B0000000000000000000006 /* PaywallDemo.app */;
 			productType = "com.apple.product-type.application";
 		};
+		7B0000000000000000000100 /* PaywallDemoTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7B0000000000000000000108 /* Build configuration list for PBXNativeTarget "PaywallDemoTests" */;
+			buildPhases = (
+				7B0000000000000000000103 /* Sources */,
+				7B0000000000000000000104 /* Frameworks */,
+				7B0000000000000000000105 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = (
+				7B0000000000000000000106 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				7B0000000000000000000102 /* PaywallDemoTests */,
+			);
+			name = PaywallDemoTests;
+			productName = PaywallDemoTests;
+			productReference = 7B0000000000000000000101 /* PaywallDemoTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		7B0000000000000000000200 /* PaywallDemoUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7B0000000000000000000208 /* Build configuration list for PBXNativeTarget "PaywallDemoUITests" */;
+			buildPhases = (
+				7B0000000000000000000203 /* Sources */,
+				7B0000000000000000000204 /* Frameworks */,
+				7B0000000000000000000205 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = (
+				7B0000000000000000000206 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				7B0000000000000000000202 /* PaywallDemoUITests */,
+			);
+			name = PaywallDemoUITests;
+			productName = PaywallDemoUITests;
+			productReference = 7B0000000000000000000201 /* PaywallDemoUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -90,6 +173,14 @@
 				LastSwiftUpdateCheck = 2600;
 				LastUpgradeCheck = 2600;
 				TargetAttributes = {
+					7B0000000000000000000200 = {
+						CreatedOnToolsVersion = 27.3;
+						TestTargetID = 7B0000000000000000000010;
+					};
+					7B0000000000000000000100 = {
+						CreatedOnToolsVersion = 27.3;
+						TestTargetID = 7B0000000000000000000010;
+					};
 					7B0000000000000000000010 = {
 						CreatedOnToolsVersion = 26.0;
 					};
@@ -112,6 +203,8 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				7B0000000000000000000100 /* PaywallDemoTests */,
+				7B0000000000000000000200 /* PaywallDemoUITests */,
 				7B0000000000000000000010 /* PaywallDemo */,
 			);
 		};
@@ -125,6 +218,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7B0000000000000000000105 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7B000000000000000000010B /* PaywallDemo.storekit in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7B0000000000000000000205 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -133,6 +240,18 @@
 			buildActionMask = 2147483647;
 			files = (
 			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7B0000000000000000000103 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7B0000000000000000000203 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
@@ -227,6 +346,62 @@
 			};
 			name = Release;
 		};
+		7B0000000000000000000109 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.purchasekit.PaywallDemoTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PaywallDemo.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/PaywallDemo";
+			};
+			name = Debug;
+		};
+		7B000000000000000000010A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.purchasekit.PaywallDemoTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PaywallDemo.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/PaywallDemo";
+			};
+			name = Release;
+		};
+		7B0000000000000000000209 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.purchasekit.PaywallDemoUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = PaywallDemo;
+			};
+			name = Debug;
+		};
+		7B000000000000000000020A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.purchasekit.PaywallDemoUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = PaywallDemo;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -244,6 +419,24 @@
 			buildConfigurations = (
 				7B0000000000000000000054 /* Debug */,
 				7B0000000000000000000055 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7B0000000000000000000108 /* Build configuration list for PBXNativeTarget "PaywallDemoTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7B0000000000000000000109 /* Debug */,
+				7B000000000000000000010A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7B0000000000000000000208 /* Build configuration list for PBXNativeTarget "PaywallDemoUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7B0000000000000000000209 /* Debug */,
+				7B000000000000000000020A /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

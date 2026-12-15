@@ -11,14 +11,16 @@ with full support for Swift Concurrency, async/await, and SPM.
 
 ### Swift Package Manager
 
-Add this URL to your Xcode project:
+Add the repository URL to your Xcode project.
 
 ```text
-https://github.com/Ramiz69/PurchaseKit.git
+https://github.com/RamizCore/PurchaseKit.git
 ```
-In Package.swift:
-```text
-.package(url: "https://github.com/Ramiz69/PurchaseKit.git", from: "4.1.1")
+
+For Swift Package Manager, add this dependency to `Package.swift`.
+
+```swift
+.package(url: "https://github.com/RamizCore/PurchaseKit.git", from: "4.2.0")
 ```
 
 ### ✅ Features
@@ -28,7 +30,9 @@ In Package.swift:
 - Purchase options: account token, quantity, promotional offers (server-signed JWS), win-back offers
 - Subscription status: renewal info, grace period and billing retry, intro-offer eligibility, live status updates
 - Dated entitlements: `currentEntitlement(for:)` returns the transaction behind an entitlement, e.g. to compute when a trial ends
-- Subscription bundles and suites (`ProductType.isAutoRenewableSubscription`)
+- Group Purchases with Apple-managed invitations, seat pricing and seat entitlements (4.2.0)
+- Monthly billing with an annual commitment, code redemption, and retention offer metadata (4.2.0)
+- Subscription bundles and suites (`ProductType.isAutoRenewableSubscription`), with bundle component and renewal metadata in 4.2.0
 - Server-verified purchases with manual finishing
 - App purchase info (`AppTransaction`) for paid-to-free migrations
 - Every model has a public initializer, so `PurchasesProtocol` is fully mockable
@@ -66,6 +70,68 @@ are equal or unavailable, `activeSubscription(inGroup:)` uses the latest expirat
 Before showing a free trial, ask `isEligibleForIntroOffer(inGroup:)`. Promotional offers are
 signed on your server and passed in `PurchaseOptions(promotionalOffer:)`; win-back offers come
 from `StoreProduct.winBackOffers` and need no signature.
+
+### Group Purchases in 4.2.0
+
+Selling seats and presenting Apple's invitation and data-sharing consent sheets require the
+Xcode 27.3 SDK and iOS, iPadOS, Mac Catalyst, or macOS 27.3 or later. The sheet methods have
+`@available` annotations. Enable the sales UI when the OS supports it and
+`product.supportsMultiSeatPurchase == true`. With a valid product, attempting a seat purchase
+on an older OS or from an older SDK throws `PurchasesError(.unsupported)`. Invited members
+can use their verified `.assigned` entitlement on every OS the package supports. They can
+check ordinary access with `hasEntitlement(for:)` and recognize it with `transaction.isAssigned`.
+
+To grow a group from three seats to five, pass the desired total (`seats: 5`). After the
+purchase, use the complete entitlement list to count active seats.
+
+```swift
+let (_, addition) = try await purchases.purchase(
+    productID: team.productID,
+    options: PurchaseOptions(seats: 5)
+)
+let grants = await purchases.currentEntitlements(for: team.productID)
+let activeSeats = addition.activeSeatCount(in: grants)
+```
+
+`purchasedQuantity` describes one charge. In this example the mid-period charge covers two
+extra seats, and `activeSeatCount(in:)` combines it with the three already paid for. It deducts
+seats reported in `multiSeatInfo.revokedSeatQuantity` after a partial refund. Use
+`StoreSubscriptionStatus.renewalQuantity` to show the number set for the next renewal.
+`team.totalPrice(forSeats: 5)` gives the regular full-period price across the pricing tiers.
+For example, three seats at $10 plus two at $8 cost $46 for the full period. Apple calculates
+the prorated amount for the two added seats in the purchase confirmation.
+
+For an active owner with `multiSeatInfo?.invitationManagement == .apple`, call
+`presentMultiSeatInvitationSheet(for:from:)` with the presenting `UIViewController` or
+`NSWindow`. The purchase can suppress the automatic invitation sheet by setting
+`PurchaseOptions.suppressMultiSeatInvitationSheet`. The separate
+`presentMultiSeatDataSharingConsentSheet(for:from:)` asks an eligible owner to share group data
+with the developer. `.presented` reports that the sheet opened, and `.alreadyConsented` reports
+that StoreKit skipped it because consent already exists.
+
+See [Group Purchases](Sources/PurchaseKit/RKPurchaseKit.docc/GroupPurchases.md) for a Sandbox
+checklist, fixture examples, and the server boundary.
+
+### Other subscription APIs in 4.2.0
+
+- On OS 26.4 and later, use `StoreProduct.pricingTerms` to display the monthly instalment
+  and annual commitment total. Select an offered plan with `options.billingPlanType = .monthly`.
+- With the Xcode 27.3 SDK, `presentOfferCodeRedeemSheet(from:options:)` returns a verified
+  `StoreTransaction` on OS 27.0 and later on UIKit platforms that support the method and on
+  macOS. With `.manual`, send its JWS to your server and finish after acceptance. Process
+  sheet results, transaction updates, and unfinished transactions through one idempotent
+  delivery path keyed by transaction ID. Apply later changes to an existing transaction,
+  including refunds.
+- `StoreTransaction.offer` and `StoreSubscriptionStatus.offer` can describe retention offers.
+  `StoreProduct.bundledSubscriptions` lists the components of a subscription bundle. Bundles
+  and suites both count as auto-renewable subscriptions.
+- `appTransactionID` on app purchase info, transactions and renewal status associates the
+  app acquisition with its purchases. Use `StoreTransaction.id` to identify a purchase and
+  `appAccountToken` to associate it with a signed-in account in your service.
+- Existing public initializers and mock conformers still compile. Build fixture values with
+  public initializers and enrich them with methods such as `withPricingTerms(_:)`,
+  `withMultiSeatInfo(_:)`, and `withRenewalQuantity(_:)`. Implement `currentEntitlements(for:)`
+  in fixtures that need to return several charges for one product.
 
 ### Non-renewing subscriptions
 
