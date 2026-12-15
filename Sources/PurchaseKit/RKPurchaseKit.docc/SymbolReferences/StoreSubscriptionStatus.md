@@ -6,9 +6,10 @@ The renewal state of a subscription group for the current customer.
 
 ``PurchasesManager/subscriptionStatuses(inGroup:)`` returns one status per subscription the
 customer holds in a group - usually one, more with Family Sharing.
-``PurchasesProtocol/subscriptionStatus(inGroup:)`` picks the one that matters most: subscribed
-first, then grace period, billing retry, expired and revoked, and the latest expiration date
-when two share a state.
+``PurchasesProtocol/subscriptionStatus(inGroup:)`` prefers the highest service level that
+grants access, including subscriptions in a grace period. For equal or unavailable levels,
+it prefers subscribed, then grace period, billing retry, expired and revoked. For equal
+states, the later expiration date wins.
 
 Use the status for what an entitlement check cannot tell you: that the subscription will not
 renew, that a payment is failing, or which plan it renews into.
@@ -52,6 +53,8 @@ See <doc:Subscriptions>.
 
 ### Subscription
 - ``groupID``
+- ``subscriptionGroupLevel``
+- ``withSubscriptionGroupLevel(_:)``
 - ``transaction``
 
 ### Renewal

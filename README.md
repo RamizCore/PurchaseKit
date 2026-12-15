@@ -18,7 +18,7 @@ https://github.com/Ramiz69/PurchaseKit.git
 ```
 In Package.swift:
 ```text
-.package(url: "https://github.com/Ramiz69/PurchaseKit.git", from: "4.1.0")
+.package(url: "https://github.com/Ramiz69/PurchaseKit.git", from: "4.1.1")
 ```
 
 ### ✅ Features
@@ -58,11 +58,33 @@ Task {
 }
 ```
 
+When a customer has both a personal plan and a family-shared plan, the highest active
+service level wins, including during a grace period. Level 1 is the highest. If levels
+are equal or unavailable, `activeSubscription(inGroup:)` uses the latest expiration.
+`subscriptionStatus(inGroup:)` prefers a paid period over grace, then the latest expiration.
+
 Before showing a free trial, ask `isEligibleForIntroOffer(inGroup:)`. Promotional offers are
 signed on your server and passed in `PurchaseOptions(promotionalOffer:)`; win-back offers come
 from `StoreProduct.winBackOffers` and need no signature.
 
+### Non-renewing subscriptions
+
+StoreKit keeps the latest non-renewing transaction even after a pass expires. By default
+RKPurchaseKit accepts it as in 4.1.0. To enforce a 30-day pass, supply the rule at launch.
+
+```swift
+PurchasesManager.configureWithNonRenewingEntitlement(identifiers: ["pass.30days"]) { transaction in
+    Date.now < transaction.purchaseDate.addingTimeInterval(30 * 86_400)
+}
+```
+
+Only verified, unrevoked non-renewing subscriptions reach this rule. Recheck access
+when the app resumes or the pass expires. There is no background expiration timer.
+
 ### 🧾 Server-verified consumables
+
+Consumables keep `isPurchased` false and never emit on `purchasedProducts`. Use the
+transaction returned by each purchase and handle deferred purchases via `transactionUpdates`.
 
 If your server credits purchases to an account, finish transactions only after it has
 accepted them - a finished consumable is never redelivered:
@@ -77,8 +99,9 @@ await PurchasesManager.shared.finish(transaction)
 ```
 
 Also handle `transactionUpdates` (Ask to Buy, pending payments, replays at launch) and drain
-`unfinishedTransactions()` at launch. Everything here is additive: the default stays
-`.automatic`, and existing code behaves exactly as before.
+`unfinishedTransactions()` at launch. The default finishing policy remains `.automatic`.
+If you previously credited consumables via `purchasedProducts`, switch to processing
+transactions and deduplicate by transaction ID before upgrading to 4.1.1.
 
 ### 🕶 visionOS
 

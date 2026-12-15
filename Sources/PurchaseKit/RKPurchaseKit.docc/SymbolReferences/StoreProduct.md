@@ -13,8 +13,10 @@ Normally the kit builds these for you from `StoreKit.Product`, and ``StoreProduc
 - ``StoreProduct/price`` – the numeric price, in ``StoreProduct/currencyCode``
 - ``StoreProduct/displayPrice``
 - ``StoreProduct/currencyCode`` – ISO 4217 code of the storefront currency, e.g. `"USD"`
-- ``StoreProduct/isPurchased``
+- ``StoreProduct/isPurchased`` – current access, always false for consumable purchases
 - ``StoreProduct/subscriptionGroupID``
+- ``StoreProduct/subscriptionGroupLevel`` – service level within the group, with 1 the highest
+- ``StoreProduct/withSubscriptionGroupLevel(_:)`` – set the level on a copy for a mock or preview
 - ``StoreProduct/subscriptionPeriod`` – how often an auto-renewable subscription renews
 - ``StoreProduct/introductoryOffer`` – the free trial or intro price, if configured
 - ``StoreProduct/promotionalOffers`` – offers you sign on your server and pass in ``PurchaseOptions``

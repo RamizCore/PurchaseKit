@@ -25,10 +25,15 @@ main actor and take the `UIWindowScene` that presents them:
   ``RefundRequestStatus``.
 - `presentOfferCodeRedeemSheet(in:)` – the sheet for redeeming an offer code.
 
+The most recent successful catalog fetch determines which configured products are on
+sale. A product omitted from that response stays out of cached catalog results even if
+the customer still has access. A purchase by ID requests fresh product details in that case.
+
 ## Topics
 
 ### Configuration
 - ``configure(identifiers:finishing:)``
+- ``configureWithNonRenewingEntitlement(identifiers:finishing:rule:)``
 - ``finishPolicy``
 - ``shared``
 - ``resolved()``

@@ -43,7 +43,12 @@ When ``StoreSubscriptionStatus/autoRenewProductID`` differs from the transaction
 ``StoreTransaction/productID``, the customer has scheduled an upgrade, downgrade or
 crossgrade that takes effect at the next renewal.
 
-With Family Sharing a customer can hold more than one status in a group. Read them all with
+With Family Sharing a customer can hold more than one status in a group. A shared Pro
+plan at level 1 takes priority over a personal Basic plan at level 2, even if Basic
+expires later or Pro is in a grace period. When any active level is missing, the manager
+falls back to the same selection rules as for equal levels. The product with the latest
+expiration wins. For the status, a paid period takes precedence over a grace period
+before comparing expiration dates. Read all statuses with
 ``PurchasesManager/subscriptionStatuses(inGroup:)``.
 
 ## Show billing problems
