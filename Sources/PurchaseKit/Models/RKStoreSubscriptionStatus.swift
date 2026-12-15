@@ -93,6 +93,10 @@ public struct StoreSubscriptionStatus: Sendable {
     /// renewal fields are then empty.
     public let renewalInfoJWS: String?
 
+    /// The current transaction's product tier in its group, if known. `1` is the highest tier.
+    /// Product metadata is fetched only to compare distinct active products.
+    public private(set) var subscriptionGroupLevel: Int?
+
     /// Whether the customer should have access right now.
     ///
     /// A grace period is active on purpose: the App Store keeps access open while it retries
@@ -163,23 +167,38 @@ public struct StoreSubscriptionStatus: Sendable {
         )
     }
 
+    /// Returns a copy with the current product's service level for a test or preview.
+    /// Level 1 is the highest. A missing or nonpositive value means unknown.
+    public func withSubscriptionGroupLevel(_ level: Int?) -> StoreSubscriptionStatus {
+        var status = self
+        status.subscriptionGroupLevel = level.flatMap { $0 > 0 ? $0 : nil }
+        return status
+    }
+
     // MARK: Internal methods
 
     /// Picks the status that best describes the customer's access to a group.
     ///
-    /// StoreKit returns one status per subscription in the group, and with Family Sharing or
-    /// a plan change there can be several. The one that grants the most access wins:
-    /// subscribed, then grace period, then billing retry, then expired, then revoked. Ties go
-    /// to the later expiration date, the more current of two otherwise equal subscriptions.
+    /// Active statuses grant access at their configured tier, including billing grace periods
+    /// and Family Sharing. Within the top tier, or when any active tier is unknown, prefer
+    /// subscribed, then grace period. With no access, prefer billing retry, expired, then
+    /// revoked. Within the same state, prefer the later expiration date.
     static func best(of statuses: [StoreSubscriptionStatus]) -> StoreSubscriptionStatus? {
-        statuses.max { lhs, rhs in
+        let active = statuses.filter(\.isActive)
+        let candidates = active.isEmpty
+            ? statuses
+            : StoreProduct.highestTierCandidates(in: active, groupLevel: \.subscriptionGroupLevel)
+
+        return candidates.max { lhs, rhs in
             let lhsRank = lhs.accessRank
             let rhsRank = rhs.accessRank
             guard lhsRank == rhsRank else {
                 return lhsRank < rhsRank
             }
 
-            return (lhs.transaction.expirationDate ?? .distantPast) < (rhs.transaction.expirationDate ?? .distantPast)
+            let lhsExpiration = lhs.transaction.expirationDate ?? .distantPast
+            let rhsExpiration = rhs.transaction.expirationDate ?? .distantPast
+            return lhsExpiration < rhsExpiration
         }
     }
 

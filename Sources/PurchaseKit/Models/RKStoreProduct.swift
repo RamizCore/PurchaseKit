@@ -48,6 +48,8 @@ public struct StoreProduct: Sendable {
     ///
     /// `nil` for non-subscription products and non-grouped items.
     public let subscriptionGroupID: String?
+    /// The product's service tier in its subscription group, if known. `1` is the highest tier.
+    public private(set) var subscriptionGroupLevel: Int?
     /// How often an auto-renewable subscription bills. `nil` for other product types.
     public let subscriptionPeriod: StoreSubscriptionPeriod?
     /// The introductory offer configured for the subscription, if any.
@@ -78,6 +80,7 @@ public struct StoreProduct: Sendable {
         isFamilyShareable = product.isFamilyShareable
         self.isPurchased = isPurchased
         subscriptionGroupID = product.subscription?.subscriptionGroupID
+        subscriptionGroupLevel = Self.subscriptionGroupLevel(for: product)
         subscriptionPeriod = product.subscription.flatMap { StoreSubscriptionPeriod($0.subscriptionPeriod) }
         introductoryOffer = product.subscription?.introductoryOffer.flatMap(SubscriptionOffer.init)
         promotionalOffers = product.subscription?.promotionalOffers.compactMap(SubscriptionOffer.init) ?? []
@@ -124,7 +127,32 @@ public struct StoreProduct: Sendable {
         self.winBackOffers = winBackOffers
     }
 
+    /// Returns a copy with the service level to use in a test or preview.
+    /// Level 1 is the highest. A missing or nonpositive value means unknown.
+    public func withSubscriptionGroupLevel(_ level: Int?) -> StoreProduct {
+        var copy = self
+        copy.subscriptionGroupLevel = level.flatMap { $0 > 0 ? $0 : nil }
+        return copy
+    }
+
     // MARK: Internal methods
+
+    static func subscriptionGroupLevel(for product: Product) -> Int? {
+        guard let level = product.subscription?.groupLevel, level > 0 else { return nil }
+        return level
+    }
+
+    /// Narrows the candidates to the highest service tier when every tier is known.
+    /// Falling back for the whole set keeps a partially known ranking independent of input order.
+    static func highestTierCandidates<Candidate>(
+        in candidates: [Candidate],
+        groupLevel: (Candidate) -> Int?
+    ) -> [Candidate] {
+        let levels = candidates.compactMap(groupLevel)
+        guard levels.count == candidates.count, let highest = levels.min() else { return candidates }
+
+        return candidates.filter { groupLevel($0) == highest }
+    }
 
     /// Returns a copy with an updated `isPurchased` flag.
     ///

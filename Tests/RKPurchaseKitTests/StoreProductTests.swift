@@ -150,3 +150,96 @@ struct StoreProductTests {
         #expect(event.product.isPurchased)
     }
 }
+
+@Suite("activeSubscription(inGroup:)", .timeLimit(.minutes(1)))
+struct ActiveSubscriptionTests {
+
+    private let now = Date(timeIntervalSince1970: 1_700_000_000)
+
+    private func candidate(
+        _ id: String,
+        groupLevel: Int?,
+        expiresIn interval: TimeInterval?
+    ) -> (product: StoreProduct, expirationDate: Date?) {
+        let product = StoreProduct(
+            productID: id,
+            type: .autoRenewable,
+            displayName: id,
+            description: "Subscription",
+            price: 4.99,
+            displayPrice: "$4.99",
+            currencyCode: "USD",
+            subscriptionGroupID: "group.pro"
+        ).withSubscriptionGroupLevel(groupLevel)
+        return (product, interval.map { now.addingTimeInterval($0) })
+    }
+
+    @Test("identical levels and expiration dates preserve the original product order")
+    func preservesProductOrderOnTie() {
+        let first = candidate("z", groupLevel: 1, expiresIn: 60)
+        let second = candidate("a", groupLevel: 1, expiresIn: 60)
+        #expect(PurchasesManager.bestActiveSubscription(among: [first, second])?.productID == "z")
+    }
+
+    @Test("the highest active tier wins over later expiration")
+    func prefersHigherTier() {
+        let higher = candidate("pro", groupLevel: 1, expiresIn: -60)
+        let lower = candidate("basic", groupLevel: 2, expiresIn: 86_400)
+
+        #expect(PurchasesManager.bestActiveSubscription(among: [higher, lower])?.productID == "pro")
+        #expect(PurchasesManager.bestActiveSubscription(among: [lower, higher])?.productID == "pro")
+    }
+
+    @Test("a shared higher tier beats a longer personal subscription in the same group")
+    func activeSubscriptionFromEntitlements() async {
+        let pro = candidate("pro", groupLevel: 1, expiresIn: 60)
+        let basic = candidate("basic", groupLevel: 2, expiresIn: 3_600)
+        let transactions = [
+            StoreTransaction(
+                id: 1, productID: "basic", productType: .autoRenewable,
+                purchaseDate: now, expirationDate: basic.expirationDate
+            ),
+            StoreTransaction(
+                id: 2, productID: "pro", productType: .autoRenewable,
+                purchaseDate: now, expirationDate: pro.expirationDate, ownershipType: .familyShared
+            )
+        ]
+        let manager = PurchasesManager(
+            identifiers: ["basic", "pro"],
+            finishing: .automatic,
+            verifiedEntitlements: { _ in
+                AsyncStream { continuation in
+                    for transaction in transactions { continuation.yield(transaction) }
+                    continuation.finish()
+                }
+            }
+        )
+        await manager.applyProductCatalog([basic.product, pro.product])
+
+        let active = await manager.activeSubscription(inGroup: "group.pro")
+        #expect(active?.productID == "pro")
+        #expect(active?.isPurchased == true)
+        #expect(await manager.activeSubscription(inGroup: "other") == nil)
+        #expect(await manager.activeSubscriptions().map(\.productID) == ["basic", "pro"])
+    }
+
+    @Test("the latest expiration wins among plans of the same tier")
+    func prefersLaterExpirationWithinTier() {
+        let undated = candidate("pro.undated", groupLevel: 1, expiresIn: nil)
+        let monthly = candidate("pro.monthly", groupLevel: 1, expiresIn: 3_600)
+        let annual = candidate("pro.annual", groupLevel: 1, expiresIn: 86_400)
+
+        #expect(PurchasesManager.bestActiveSubscription(among: [undated, monthly, annual])?.productID == "pro.annual")
+    }
+
+    @Test("any unknown active tier makes the entire selection fall back", arguments: [nil, 0] as [Int?])
+    func partiallyKnownTiersFallBack(groupLevel: Int?) {
+        let higher = candidate("pro", groupLevel: 1, expiresIn: 60)
+        let unknown = candidate("unknown", groupLevel: groupLevel, expiresIn: 3_600)
+        let lower = candidate("basic", groupLevel: 2, expiresIn: 86_400)
+
+        for candidates in [[higher, unknown, lower], [unknown, lower, higher], [lower, higher, unknown]] {
+            #expect(PurchasesManager.bestActiveSubscription(among: candidates)?.productID == "basic")
+        }
+    }
+}

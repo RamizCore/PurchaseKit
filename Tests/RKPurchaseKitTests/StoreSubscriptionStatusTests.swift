@@ -20,20 +20,26 @@ struct SubscriptionStatusTests {
     private func makeStatus(
         _ state: StoreSubscriptionStatus.State,
         id: UInt64 = 1,
-        expiresIn interval: TimeInterval? = 86_400
+        productID: String = "pro.monthly",
+        expiresIn interval: TimeInterval? = 86_400,
+        groupLevel: Int? = nil,
+        ownership: StoreTransaction.OwnershipType = .purchased,
+        autoRenewProductID: String? = nil
     ) -> StoreSubscriptionStatus {
         StoreSubscriptionStatus(
             state: state,
             groupID: "group.pro",
             transaction: StoreTransaction(
                 id: id,
-                productID: "pro.monthly",
+                productID: productID,
                 productType: .autoRenewable,
                 purchaseDate: now,
                 expirationDate: interval.map { now.addingTimeInterval($0) },
-                subscriptionGroupID: "group.pro"
-            )
-        )
+                subscriptionGroupID: "group.pro",
+                ownershipType: ownership
+            ),
+            autoRenewProductID: autoRenewProductID
+        ).withSubscriptionGroupLevel(groupLevel)
     }
 
     @Test("can be constructed without StoreKit")
@@ -138,6 +144,15 @@ struct SubscriptionStatusTests {
         }
     }
 
+    @Test("identical states and dates preserve the first status for unknown levels")
+    func preservesStatusOrderOnTie() {
+        let first = makeStatus(.subscribed, id: 20, productID: "z")
+        let sameProduct = makeStatus(.subscribed, id: 10, productID: "z")
+        let differentProduct = makeStatus(.subscribed, id: 5, productID: "a")
+        #expect(StoreSubscriptionStatus.best(of: [first, sameProduct])?.transaction.id == 20)
+        #expect(StoreSubscriptionStatus.best(of: [first, differentProduct])?.transaction.id == 20)
+    }
+
     @Test("a tie goes to the later expiration")
     func breaksTiesByExpiration() {
         let earlier = makeStatus(.subscribed, id: 1, expiresIn: 3_600)
@@ -155,6 +170,63 @@ struct SubscriptionStatusTests {
         let subscribedSoon = makeStatus(.subscribed, id: 2, expiresIn: 60)
 
         #expect(StoreSubscriptionStatus.best(of: [expiredLate, subscribedSoon])?.transaction.id == 2)
+    }
+
+    @Test("the highest active tier wins even during a Family Sharing billing grace period")
+    func prefersHigherActiveTier() {
+        let lower = makeStatus(.subscribed, id: 1, expiresIn: 86_400, groupLevel: 3)
+        let higher = makeStatus(.inGracePeriod, id: 2, expiresIn: -60, groupLevel: 2, ownership: .familyShared)
+        let inactive = makeStatus(.inBillingRetryPeriod, id: 3, expiresIn: 86_400, groupLevel: 1)
+
+        #expect(StoreSubscriptionStatus.best(of: [lower, higher, inactive])?.transaction.id == 2)
+        #expect(StoreSubscriptionStatus.best(of: [inactive, higher, lower])?.transaction.id == 2)
+    }
+
+    @Test("within the highest tier, the renewal state wins before expiration")
+    func preservesFallbackWithinTier() {
+        let grace = makeStatus(.inGracePeriod, id: 1, expiresIn: 86_400, groupLevel: 1)
+        let sooner = makeStatus(.subscribed, id: 2, expiresIn: 60, groupLevel: 1)
+        let later = makeStatus(.subscribed, id: 3, expiresIn: 3_600, groupLevel: 1)
+
+        #expect(StoreSubscriptionStatus.best(of: [grace, sooner, later])?.transaction.id == 3)
+    }
+
+    @Test("any unknown active tier makes the entire selection fall back", arguments: [nil, 0] as [Int?])
+    func partiallyKnownTiersFallBack(groupLevel: Int?) {
+        let higher = makeStatus(.subscribed, id: 1, expiresIn: 60, groupLevel: 1)
+        let unknown = makeStatus(.subscribed, id: 2, expiresIn: 3_600, groupLevel: groupLevel)
+        let lower = makeStatus(.subscribed, id: 3, expiresIn: 86_400, groupLevel: 2)
+
+        for statuses in [[higher, unknown, lower], [unknown, lower, higher], [lower, higher, unknown]] {
+            #expect(StoreSubscriptionStatus.best(of: statuses)?.transaction.id == 3)
+        }
+    }
+
+    @Test("status enrichment uses the cached tier of the current product and preserves purchase flags")
+    func enrichesFromCache() async {
+        let manager = PurchasesManager(identifiers: ["basic", "pro"], finishing: .automatic)
+        await manager.applyProductCatalog([
+            StoreProduct(
+                productID: "basic", type: .autoRenewable, displayName: "Basic", description: "",
+                price: 4.99, displayPrice: "$4.99", currencyCode: "USD",
+                subscriptionGroupID: "group.pro"
+            ).withSubscriptionGroupLevel(2),
+            StoreProduct(
+                productID: "pro", type: .autoRenewable, displayName: "Pro", description: "",
+                price: 9.99, displayPrice: "$9.99", currencyCode: "USD",
+                subscriptionGroupID: "group.pro"
+            ).withSubscriptionGroupLevel(1)
+        ])
+        let basic = makeStatus(.subscribed, id: 1, productID: "basic", autoRenewProductID: "pro")
+        let pro = makeStatus(.inGracePeriod, id: 2, productID: "pro", autoRenewProductID: "basic")
+        let expired = makeStatus(.expired, id: 3, productID: "retired")
+
+        let statuses = await manager.enrichSubscriptionStatuses([basic, pro, expired])
+
+        #expect(statuses.map(\.subscriptionGroupLevel) == [2, 1, nil])
+        #expect(StoreSubscriptionStatus.best(of: statuses)?.transaction.id == 2)
+        #expect(await manager.productsCache.values.allSatisfy { !$0.isPurchased })
+        #expect(await manager.enrichSubscriptionStatuses([pro]).first?.subscriptionGroupLevel == 1)
     }
 
     /// A state this build does not know cannot be interpreted, so it must not displace one

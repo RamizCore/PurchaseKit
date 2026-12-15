@@ -52,6 +52,8 @@ public actor PurchasesManager: ServerVerifiedPurchasesProtocol {
     /// Async stream of purchase events emitted when a product becomes entitled.
     ///
     /// You can `for await` this stream to reactively update UI or unlock features.
+    /// Consumables never grant an entitlement. Use the transaction returned by
+    /// `purchase` or delivered through ``transactionUpdates`` to credit each purchase.
     ///
     /// Every access returns a fresh stream that receives every event, so several observers
     /// can watch at once. Reading this once and iterating the result twice does not: a
@@ -85,7 +87,11 @@ public actor PurchasesManager: ServerVerifiedPurchasesProtocol {
     }
     /// Who finishes transactions, fixed at ``configure(identifiers:finishing:)``.
     public nonisolated let finishPolicy: FinishPolicy
-    /// Configured identifiers StoreKit did not return on the last fetch by
+    private let nonRenewingEntitlement: (@Sendable (StoreTransaction) -> Bool)?
+    /// A nil ID reads the complete list. A specific ID keeps the lookup scoped to one product.
+    typealias EntitlementSource = @Sendable (String?) -> any AsyncSequence<StoreTransaction, Never>
+    let verifiedEntitlements: EntitlementSource
+    /// Configured identifiers StoreKit did not return on the last successful fetch by
     /// ``requestProducts(includingCache:)``.
     ///
     /// `Product.products(for:)` drops an unknown identifier silently instead of failing, so a
@@ -110,8 +116,15 @@ public actor PurchasesManager: ServerVerifiedPurchasesProtocol {
 
     // MARK: Initial methods
 
-    private init(identifiers: [String], finishing finishPolicy: FinishPolicy) {
+    init(
+        identifiers: [String],
+        finishing finishPolicy: FinishPolicy,
+        nonRenewingEntitlement: (@Sendable (StoreTransaction) -> Bool)? = nil,
+        verifiedEntitlements: @escaping EntitlementSource = PurchasesManager.storeKitEntitlements
+    ) {
         self.finishPolicy = finishPolicy
+        self.nonRenewingEntitlement = nonRenewingEntitlement
+        self.verifiedEntitlements = verifiedEntitlements
         // Keep the caller's order but drop repeats: the order is what `requestProducts`
         // returns, and a duplicated identifier would surface the same product twice.
         var seen: Set<String> = []
@@ -140,6 +153,23 @@ public actor PurchasesManager: ServerVerifiedPurchasesProtocol {
         identifiers: [String],
         finishing: FinishPolicy = .automatic
     ) -> PurchasesManager {
+        configureWithNonRenewingEntitlement(identifiers: identifiers, finishing: finishing, rule: nil)
+    }
+    /// Configures the manager with the app's access rule for non-renewing subscriptions.
+    ///
+    /// StoreKit can still return a finished non-renewing subscription after the app's
+    /// access period ends. The rule runs synchronously on verified, unrevoked transactions
+    /// of that type. Return `true` while the customer should have access. Pass `nil` to
+    /// accept StoreKit's entitlement list as in 4.1.0.
+    ///
+    /// The rule runs on purchase and when entitlements are read or refreshed. If a pass
+    /// expires while the app stays open, check ``hasEntitlement(for:)`` again at the cutoff.
+    @discardableResult
+    public nonisolated static func configureWithNonRenewingEntitlement(
+        identifiers: [String],
+        finishing: FinishPolicy = .automatic,
+        rule: (@Sendable (StoreTransaction) -> Bool)?
+    ) -> PurchasesManager {
         // Test and set under one lock. Checking `instance == nil` and assigning separately is
         // a check-then-act on unsynchronised memory: two concurrent calls could both pass the
         // check, and the precondition that is supposed to forbid that would not fire.
@@ -148,7 +178,11 @@ public actor PurchasesManager: ServerVerifiedPurchasesProtocol {
                 stored == nil,
                 "PurchasesManager.configure(_:) has already been called. Double configuration is not allowed."
             )
-            let instance = PurchasesManager(identifiers: identifiers, finishing: finishing)
+            let instance = PurchasesManager(
+                identifiers: identifiers,
+                finishing: finishing,
+                nonRenewingEntitlement: rule
+            )
             stored = instance
 
             return instance
@@ -162,14 +196,19 @@ public actor PurchasesManager: ServerVerifiedPurchasesProtocol {
     }
     /// Fetches products from StoreKit (optionally returns cache first).
     ///
-    /// If cache is used, entitlements are refreshed asynchronously so the
-    /// `isPurchased` flag remains accurate. A fetch also updates ``unavailableProductIDs``.
+    /// If cache is used, entitlements are refreshed in the background. When a custom
+    /// non-renewing subscription policy applies to cached products, their flags are
+    /// refreshed before returning. A successful fetch updates ``unavailableProductIDs``.
     ///
     /// - Throws: ``PurchasesError`` if StoreKit lookup fails.
     public func requestProducts(includingCache: Bool = true) async throws -> [StoreProduct] {
         if includingCache {
             let cachedProducts = configuredProducts
             if !cachedProducts.isEmpty {
+                if nonRenewingEntitlement != nil, cachedProducts.contains(where: { $0.type == .nonRenewable }) {
+                    await refreshEntitlements()
+                    return configuredProducts
+                }
                 Task { await self.refreshEntitlements() }
                 return cachedProducts
             }
@@ -180,13 +219,7 @@ public actor PurchasesManager: ServerVerifiedPurchasesProtocol {
         } catch {
             throw PurchasesError.mapping(error)
         }
-        for product in storeProducts {
-            // Keep the flag the cache already holds. Re-caching as unpurchased made the
-            // refresh below see every entitled product flip back to `true` and announce it
-            // as a new purchase on every uncached fetch.
-            cache(product, purchased: productsCache[product.id]?.isPurchased ?? false)
-        }
-        unavailableProductIDs = Set(identifiers).subtracting(storeProducts.map(\.id))
+        applyProductCatalog(storeProducts.map { map($0, false) })
         await updateCustomerProductStatus()
 
         return configuredProducts
@@ -311,19 +344,8 @@ public actor PurchasesManager: ServerVerifiedPurchasesProtocol {
             if finishPolicy == .automatic {
                 await transaction.finish()
             }
-            // Read the flag *after* the suspension above. The transaction listener may have
-            // rebuilt entitlements while this was suspended and already emitted for this
-            // product; re-reading here keeps a purchase to one event. Caching straight to
-            // `true` also avoids the old reset-to-`false`-then-set-`true` pass, which made
-            // the product look briefly unentitled.
-            let wasEntitled = productsCache[product.id]?.isPurchased ?? false
-            let purchased = cache(product, purchased: true)
-            if !wasEntitled {
-                broadcaster.yield(PurchasedProductEvent(product: purchased))
-            }
-
-            return (
-                product: purchased,
+            return recordPurchase(
+                StoreProduct(product: product, isPurchased: false),
                 transaction: StoreTransaction(transaction: transaction, jwsRepresentation: result.jwsRepresentation)
             )
         case .userCancelled:
@@ -334,6 +356,39 @@ public actor PurchasesManager: ServerVerifiedPurchasesProtocol {
             // `Product.PurchaseResult` is non-frozen, so a StoreKit release can add a case
             // this SDK predates.
             throw PurchasesError(.unhandledPurchaseResult)
+        }
+    }
+    /// Record every completed purchase, emitting only a transition into access.
+    func recordPurchase(
+        _ product: StoreProduct,
+        transaction: StoreTransaction
+    ) -> (product: StoreProduct, transaction: StoreTransaction) {
+        // The listener may already have granted access while finish() was suspended.
+        let wasEntitled = productsCache[product.productID]?.isPurchased ?? false
+        let purchased = product.setPurchasingFlag(grantsEntitlement(transaction))
+        productsCache[product.productID] = purchased
+        if purchased.isPurchased && !wasEntitled {
+            broadcaster.yield(PurchasedProductEvent(product: purchased))
+        }
+
+        return (purchased, transaction)
+    }
+
+    /// Applies to a verified purchase or a verified current entitlement, never to history.
+    nonisolated func grantsEntitlement(_ transaction: StoreTransaction) -> Bool {
+        guard transaction.revocationDate == nil, transaction.productType != .consumable else { return false }
+        guard transaction.productType == .nonRenewable else { return true }
+
+        return nonRenewingEntitlement?(transaction) ?? true
+    }
+
+    private nonisolated static func storeKitEntitlements(
+        _ productID: String?
+    ) -> any AsyncSequence<StoreTransaction, Never> {
+        let results = productID.map { Transaction.currentEntitlements(for: $0) } ?? Transaction.currentEntitlements
+        return results.compactMap { result in
+            guard case .verified(let transaction) = result else { return nil }
+            return StoreTransaction(transaction: transaction, jwsRepresentation: result.jwsRepresentation)
         }
     }
     /// Syncs with the App Store and refreshes current entitlements.
@@ -362,15 +417,11 @@ public actor PurchasesManager: ServerVerifiedPurchasesProtocol {
         //
         // Asked per product: scanning every entitlement to find one cost a full walk of the
         // customer's purchases on every check. A product can hold several entitlements (a
-        // family-shared one beside an own purchase), so any unrevoked one answers yes.
+        // family-shared one beside an own purchase), so one valid grant is enough.
         var isEntitled = false
-        for await result in Transaction.currentEntitlements(for: productID) {
-            guard let transaction = try? checkVerified(result) else { continue }
-
-            if transaction.revocationDate == nil {
-                isEntitled = true
-                break
-            }
+        for await transaction in verifiedEntitlements(productID) where grantsEntitlement(transaction) {
+            isEntitled = true
+            break
         }
         syncCachedFlag(for: productID, isEntitled: isEntitled)
 
@@ -387,13 +438,8 @@ public actor PurchasesManager: ServerVerifiedPurchasesProtocol {
         // Every entitlement is collected rather than stopping at the first, unlike
         // `hasEntitlement(for:)`: which one is returned matters here, and StoreKit's order
         // is unspecified.
-        var candidates: [StoreTransaction] = []
-        for await result in Transaction.currentEntitlements(for: productID) {
-            guard let transaction = try? checkVerified(result) else { continue }
-
-            candidates.append(StoreTransaction(transaction: transaction, jwsRepresentation: result.jwsRepresentation))
-        }
-        let entitlement = StoreTransaction.preferredEntitlement(among: candidates)
+        let candidates = await entitlementCandidates(for: productID)
+        let entitlement = StoreTransaction.preferredEntitlement(among: candidates.filter(grantsEntitlement))
         syncCachedFlag(for: productID, isEntitled: entitlement != nil)
 
         return entitlement
@@ -411,16 +457,21 @@ public actor PurchasesManager: ServerVerifiedPurchasesProtocol {
     }
     /// Returns the set of product identifiers for which the user has an active entitlement.
     public func entitlementProductIDs() async -> Set<String> {
-        var ids: Set<String> = []
-        for await result in Transaction.currentEntitlements {
-            guard let transaction = try? checkVerified(result),
-                  transaction.revocationDate == nil
-            else { continue }
+        let candidates = await entitlementCandidates(for: nil)
+        return entitledIDs(in: candidates)
+    }
 
-            ids.insert(transaction.productID)
+    /// Evaluate time-dependent access after enumeration, since a pass can expire mid-read.
+    private func entitlementCandidates(for productID: String?) async -> [StoreTransaction] {
+        var candidates: [StoreTransaction] = []
+        for await transaction in verifiedEntitlements(productID) {
+            candidates.append(transaction)
         }
+        return candidates
+    }
 
-        return ids
+    private func entitledIDs(in candidates: [StoreTransaction]) -> Set<String> {
+        Set(candidates.compactMap { grantsEntitlement($0) ? $0.productID : nil })
     }
     /// Returns how and when the customer got the app itself.
     ///
@@ -449,11 +500,19 @@ public actor PurchasesManager: ServerVerifiedPurchasesProtocol {
     /// Cached products for the configured identifiers, in the order passed to
     /// ``configure(identifiers:finishing:)``.
     ///
-    /// `productsCache` is keyed by identifier, so iterating it yields a different order on
-    /// every run and shuffles the paywall. It also holds products cached opportunistically
-    /// from entitlements, which were never part of `identifiers` and must not be returned.
-    private var configuredProducts: [StoreProduct] {
-        identifiers.compactMap { productsCache[$0] }
+    /// The cache also holds historical entitlement metadata and products outside the
+    /// configured catalog.
+    var configuredProducts: [StoreProduct] {
+        identifiers.compactMap { availableCachedProduct(for: $0) }
+    }
+
+    /// Records a successful catalog fetch while preserving cached entitlement metadata.
+    func applyProductCatalog(_ products: [StoreProduct]) {
+        unavailableProductIDs = Set(identifiers).subtracting(products.map(\.productID))
+        for product in products {
+            let isPurchased = productsCache[product.productID]?.isPurchased ?? false
+            productsCache[product.productID] = product.setPurchasingFlag(isPurchased)
+        }
     }
 
     private func startListener() {
@@ -487,7 +546,9 @@ public actor PurchasesManager: ServerVerifiedPurchasesProtocol {
                 // it matches what `subscriptionStatuses(inGroup:)` returns for the same input.
                 guard let mapped = StoreSubscriptionStatus(status) else { continue }
 
-                self.statusBroadcaster.yield(mapped)
+                for enriched in await self.enrichSubscriptionStatuses([mapped]) {
+                    self.statusBroadcaster.yield(enriched)
+                }
             }
         }
     }
@@ -540,31 +601,23 @@ public actor PurchasesManager: ServerVerifiedPurchasesProtocol {
     /// the difference against the cache. Flags move in both directions, and
     /// ``purchasedProducts`` only emits for a product that has actually become entitled.
     private func refreshEntitlements() async {
-        var entitled: Set<String> = []
-        for await result in Transaction.currentEntitlements {
-            guard let transaction = try? checkVerified(result),
-                  transaction.revocationDate == nil
-            else { continue }
-
-            entitled.insert(transaction.productID)
+        let candidates = await entitlementCandidates(for: nil)
+        var entitled = entitledIDs(in: candidates)
+        if entitled.contains(where: { productsCache[$0] == nil }) {
+            await cacheMissingProducts(entitled)
+            // Metadata lookup can also suspend across the cutoff. Keep this final
+            // evaluation and the cache/event writes in the same actor turn.
+            if nonRenewingEntitlement != nil {
+                entitled = entitledIDs(in: candidates)
+            }
         }
-        await cacheMissingProducts(entitled)
 
         // Apply the difference rather than clearing every flag and setting it again. The
         // clear-then-reapply pass left every entitled product looking newly purchased on each
         // refresh, so the event stream repeated itself for products the subscriber already
         // knew about — and it never cleared a flag that had genuinely gone away.
         for productID in productsCache.keys.sorted() {
-            guard let storeProduct = productsCache[productID] else { continue }
-
-            let isEntitled = entitled.contains(productID)
-            guard storeProduct.isPurchased != isEntitled else { continue }
-
-            let updated = storeProduct.setPurchasingFlag(isEntitled)
-            productsCache[productID] = updated
-            if isEntitled {
-                broadcaster.yield(PurchasedProductEvent(product: updated))
-            }
+            syncCachedFlag(for: productID, isEntitled: entitled.contains(productID))
         }
     }
     /// Caches every product in `productIDs` that the cache does not hold yet, with one
@@ -585,23 +638,23 @@ public actor PurchasesManager: ServerVerifiedPurchasesProtocol {
             cache(product, purchased: purchased)
         }
     }
-    /// Returns the StoreKit product for `productID`, reusing the cached one when there is one.
-    ///
-    /// Purchasing used to re-fetch unconditionally, spending a network round trip on a
-    /// product the cache was already holding.
+    /// Returns a cached StoreKit product unless the last catalog fetch omitted it.
     private func storeKitProduct(for productID: String) async throws -> Product {
-        if let cached = productsCache[productID], let product = cached.product {
+        if let product = availableCachedProduct(for: productID)?.product {
             return product
         }
 
-        return try await fetchProduct(for: productID)
-    }
-
-    private func fetchProduct(for productID: String) async throws -> Product {
         guard let fetched = try await Product.products(for: [productID]).first else {
             throw PurchasesError(.invalidProductID, productID: productID)
         }
 
         return fetched
+    }
+
+    /// Cached metadata remains available to entitlement readers even when sales stop.
+    func availableCachedProduct(for productID: String) -> StoreProduct? {
+        guard !unavailableProductIDs.contains(productID) else { return nil }
+
+        return productsCache[productID]
     }
 }

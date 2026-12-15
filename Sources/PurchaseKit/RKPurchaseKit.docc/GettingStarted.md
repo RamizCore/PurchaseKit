@@ -77,8 +77,9 @@ Task {
 }
 ```
 
-`purchasedProducts` emits **both** new purchases and restored entitlements,
-so your UI stays in sync without delegates.
+`purchasedProducts` emits when a purchase or restore grants new access. Consumables keep
+`isPurchased` false. Credit each consumable using its purchase transaction, including
+deferred purchases delivered through ``PurchasesManager/transactionUpdates``.
 
 ---
 ## 5  Restore past purchases
@@ -116,6 +117,23 @@ let ids = await PurchasesManager.shared.entitlementProductIDs()
 ```
 See: ``PurchasesManager/hasEntitlement(for:)``, ``PurchasesManager/currentEntitlement(for:)``,
 ``PurchasesManager/entitlementProductIDs()``
+
+### Non-renewing subscriptions
+
+StoreKit can return a finished non-renewing subscription after its access period ends.
+By default the manager accepts that transaction, preserving the behavior of 4.1.0.
+If the app sells a 30-day pass, configure its access rule at launch.
+
+```swift
+PurchasesManager.configureWithNonRenewingEntitlement(identifiers: ["pass.30days"]) { transaction in
+    Date.now < transaction.purchaseDate.addingTimeInterval(30 * 86_400)
+}
+```
+
+The rule runs only for verified, unrevoked non-renewing subscriptions. Check the
+transaction's product ID if the app sells several passes. The manager evaluates the
+rule when processing a purchase or reading or refreshing entitlements. Recheck access
+when the app resumes or the pass expires while the app stays open.
 ---
 ## 7  Work with subscriptions (groups) 
 
