@@ -1,7 +1,6 @@
 # Getting Started
 
-Welcome to **RKPurchaseKit**!  
-This quick guide walks you through the four-step integration flow.
+Configure RKPurchaseKit, load your products and use verified purchases to grant access.
 
 ---
 ## 1  Configure the SDK <a id="configure"></a>
@@ -20,9 +19,9 @@ PurchasesManager.configure(identifiers: [
 ])
 ```
 
-> **Tip**  
-> If `configure(identifiers:)` isn’t called, any later access to
-> ``PurchasesManager/shared`` will trap in **Debug** builds to highlight the mistake.
+> Important: Reading ``PurchasesManager/shared`` before configuration traps in every build.
+> Use ``PurchasesManager/resolved()`` if your code can run before configuration and handle
+> ``PurchasesError/Code/notConfigured``.
 
 ---
 ## 2  Fetch products <a id="fetch-products"></a>
@@ -32,8 +31,10 @@ let products: [StoreProduct] =
     try await PurchasesManager.shared.requestProducts()
 ```
 
-* Results are cached; repeat calls are instant & offline-safe.  
-* Pass `includingCache: false` to force a fresh fetch.
+The manager can return cached products while it refreshes access in the background.
+With a custom rule for cached non-renewing subscriptions, it refreshes access before
+returning. Pass `includingCache: false` to refresh the catalog. A product omitted from a
+successful response disappears from the paywall even if the customer still has access.
 
 ---
 ## 3  Make a purchase <a id="purchase"></a>
@@ -91,7 +92,7 @@ try await PurchasesManager.shared.restore()
 Provide an explicit “Restore Purchases” button if required by App Store Review.
 
 ---
-## 6  Gate features by entitlement 
+## 6  Gate features by entitlement
 
 Use current entitlements to unlock features (no receipt parsing needed):
 
@@ -108,15 +109,15 @@ from the App Store, so it survives a reinstall and is the same on every device o
 ```swift
 if let trial = await PurchasesManager.shared.currentEntitlement(for: "com.myapp.trial") {
     let trialEnds = trial.purchaseDate.addingTimeInterval(14 * 24 * 60 * 60)
-    // trial.isFamilyShared tells an own purchase from a Family Sharing grant
 }
 ```
 Or quickly check all entitled product identifiers:
 ```swift
 let ids = await PurchasesManager.shared.entitlementProductIDs()
 ```
-See: ``PurchasesManager/hasEntitlement(for:)``, ``PurchasesManager/currentEntitlement(for:)``,
-``PurchasesManager/entitlementProductIDs()``
+For a group subscription, ``StoreTransaction/isAssigned`` identifies an invited member.
+Check `ownershipType == .purchased` before offering billing controls. To count seats across
+charges, read ``PurchasesManager/currentEntitlements(for:)`` and follow <doc:GroupPurchases>.
 
 ### Non-renewing subscriptions
 
@@ -135,31 +136,27 @@ transaction's product ID if the app sells several passes. The manager evaluates 
 rule when processing a purchase or reading or refreshing entitlements. Recheck access
 when the app resumes or the pass expires while the app stays open.
 ---
-## 7  Work with subscriptions (groups) 
+## 7  Work with subscription groups
 
 List all active auto-renewable subscriptions:
 ```swift
 let active = await PurchasesManager.shared.activeSubscriptions()
 ```
-Select the best (latest-expiring) subscription in a group:
+Read the highest active service level in the group. Level 1 ranks highest, including
+during a grace period. If levels are equal or unknown, the latest expiration wins.
 ```swift
 if let subscription = await PurchasesManager.shared.activeSubscription(inGroup: "com.myapp.subscriptions.premium") {
     print("Active plan:", subscription.displayName)
 }
 ```
 
-Where to get groupID?
-It’s available on the product as
-StoreProduct/subscriptionGroupID (derived from Product.subscription.subscriptionGroupID) and configured in App Store Connect.
-
-See: ``PurchasesManager/activeSubscriptions()``, ``PurchasesManager/activeSubscription(inGroup:)``,
-``StoreProduct/subscriptionGroupID``.
-
-Read the renewal state - grace period, billing retry, what it renews into:
+Use ``StoreProduct/subscriptionGroupID`` for the group configured in App Store Connect.
+When choosing a renewal status among equal or unknown service levels, the manager
+prefers a paid period over grace, then compares expiration dates.
 ```swift
 if let status = try await PurchasesManager.shared
     .subscriptionStatus(inGroup: "com.myapp.subscriptions.premium"),
-   status.state == .inGracePeriod {
+   status.transaction.ownershipType == .purchased, status.state == .inGracePeriod {
     // ask the customer to update their payment method
 }
 ```
@@ -167,7 +164,7 @@ if let status = try await PurchasesManager.shared
 <doc:Subscriptions> covers status, intro-offer eligibility, promotional and win-back offers.
 
 ---
-## 7½  Server-verified consumables <a id="server-verified"></a>
+## 8  Server-verified consumables <a id="server-verified"></a>
 
 When your **server** credits a purchase to an account - coins, tokens, credits - the device
 must not finish the transaction before the server has accepted it. A finished consumable is
@@ -193,7 +190,7 @@ and after sign-in so nothing a previous run missed is left behind. Mock the whol
 through ``ServerVerifiedPurchasesProtocol``.
 
 ---
-## 8  Testing & mocking
+## 9  Testing & mocking
 
 Depend on PurchasesProtocol in your app code and inject a mock in tests:
 ```swift
@@ -206,8 +203,8 @@ struct PurchasesMock: PurchasesProtocol {
         throw PurchasesError(.purchaseCancelled)
     }
     func restore() async throws { }
-    func hasEntitlement(for productID: String) async -> Bool { productID == "com.myapp.pro" }
-    func entitlementProductIDs() async -> Set<String> { ["com.myapp.pro"] }
+    func hasEntitlement(for productID: String) async -> Bool { false }
+    func entitlementProductIDs() async -> Set<String> { [] }
     func activeSubscriptions() async -> [StoreProduct] { [] }
     func activeSubscription(inGroup groupID: String) async -> StoreProduct? { nil }
     func subscriptionStatuses(inGroup groupID: String) async throws -> [StoreSubscriptionStatus] { [] }
@@ -218,12 +215,13 @@ struct PurchasesMock: PurchasesProtocol {
 `purchase(productID:)` is not a requirement: it calls `purchase(productID:options:)` with
 ``PurchaseOptions/none``, so the mock above answers both.
 
-``PurchasesProtocol/currentEntitlement(for:)`` has a default that returns `nil`, so the mock
-compiles without it. A mock that reports an entitlement from `hasEntitlement(for:)` should
-answer it too, with a transaction built by ``StoreTransaction``'s public initializer;
-otherwise the two disagree.
+``PurchasesProtocol/currentEntitlement(for:)`` defaults to `nil`. For a mock with active
+access, return a matching ``StoreTransaction`` and keep the Boolean and identifier
+queries consistent with it. For multiple charges, also implement
+``PurchasesProtocol/currentEntitlements(for:)``. See <doc:GroupPurchases> for fixtures.
+
 ---
-## 9  Concurrency notes
+## 10  Concurrency notes
 
 PurchasesManager is an actor, so its API is thread-safe by design.
 Update UI on the main actor when reacting to events.
@@ -234,6 +232,6 @@ Update UI on the main actor when reacting to events.
   <doc:PurchasesManager>.
 * For unit tests, depend on ``PurchasesProtocol`` instead of the concrete manager.
 * Check **Overview** for feature list and platform requirements.
-* Upgrading from 3.x? Read <doc:MigratingTo4>.
+* For upgrades from 3.x or an earlier 4.x release, read <doc:MigratingTo4>.
 
 Happy shipping 🚀

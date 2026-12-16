@@ -21,10 +21,11 @@ guard let status = try await PurchasesManager.shared
     return
 }
 
+guard status.transaction.ownershipType == .purchased else { return }
 switch status.state {
 case .inGracePeriod, .inBillingRetryPeriod:
     showUpdatePaymentBanner(until: status.gracePeriodExpirationDate)
-case .subscribed where !status.willAutoRenew:
+case .subscribed where status.renewalInfoJWS != nil && !status.willAutoRenew:
     showResubscribeHint(endingOn: status.transaction.expirationDate)
 default:
     break
@@ -38,6 +39,10 @@ withdrawn the entitlement.
 The renewal fields come from the signed renewal info. If it fails verification they read as
 `nil` or `false` rather than trusting unverified data; a status whose transaction fails
 verification is left out entirely.
+
+Check ``renewalInfoJWS`` before interpreting a live `willAutoRenew == false` as a
+cancellation. For a bundle, ``willUnbundle`` distinguishes an upcoming departure
+(`true`), a confirmed continuation (`false`) and missing information (`nil`).
 
 ``State`` and ``ExpirationReason`` are `RawRepresentable` structs, so a `switch` over them
 needs a `default` branch and a future StoreKit value does not break your build.
@@ -75,6 +80,12 @@ as ``withRenewalQuantity(_:)`` and ``withCommitmentInfo(_:)`` add the details ne
 - ``offer``
 - ``expirationReason``
 - ``ExpirationReason``
+
+### Subscription bundles
+- ``bundleProductID``
+- ``bundleSubscriptionGroupID``
+- ``bundleOriginalTransactionID``
+- ``willUnbundle``
 
 ### Billing problems
 - ``isInBillingRetry``

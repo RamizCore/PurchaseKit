@@ -5,8 +5,9 @@ offer, a win-back offer or an offer code.
 
 ## Overview
 
-Read offers from ``StoreProduct/introductoryOffer``, ``StoreProduct/promotionalOffers`` and
-``StoreProduct/winBackOffers``. Each describes the terms, which is enough to render them:
+For the default purchase, read ``StoreProduct/introductoryOffer``, ``StoreProduct/promotionalOffers``
+and ``StoreProduct/winBackOffers``. For a selected billing plan or seat purchase, use the
+matching ``StorePricingTerms/subscriptionOffers`` to display offers for that plan.
 
 ```swift
 func introLabel(for product: StoreProduct) async -> String? {
@@ -28,6 +29,9 @@ an introductory offer, which App Store Connect does not name.
 ``OfferType`` and ``PaymentMode`` are `RawRepresentable` structs, so a future StoreKit value is
 representable and adding one is not a breaking change. ``OfferType`` is also used by
 ``StoreTransaction/Offer`` to say which kind of offer a transaction redeemed.
+Check ``StoreTransaction/offer`` for the current purchase and
+``StoreSubscriptionStatus/offer`` for the next renewal. Both can report
+``SubscriptionOffer/OfferType/retention``.
 
 ## Topics
 

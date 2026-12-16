@@ -1,8 +1,23 @@
 # Migrating to PurchaseKit 4
 
-Update an app or a test suite from PurchaseKit 3.x to 4.0.
+Upgrade an app or a test suite to RKPurchaseKit 4.2.
 
 ## Overview
+
+### Upgrading from 4.x to 4.2
+
+The existing model initializers and configuration methods remain available. The minimum
+deployment target stays at OS 26.0. Use the Xcode 27.3 SDK for the new StoreKit features.
+
+| If your app uses | What to check |
+| --- | --- |
+| Consumables on 4.1.0 or earlier | Credit the verified transaction returned by the purchase or received through ``PurchasesManager/transactionUpdates``. Deduplicate by transaction ID. Since 4.1.1, ``PurchasesManager/purchasedProducts`` only announces newly granted access. |
+| Subscription management | Check `transaction.ownershipType == .purchased` before showing billing controls. An assigned seat grants access without making the member a purchaser. |
+| Group Purchases | Check ``StoreProduct/supportsMultiSeatPurchase`` before offering seats. Use ``PurchaseOptions/seats`` for the total, including the owner. See <doc:GroupPurchases>. |
+| Mocks with multiple grants | Implement ``PurchasesProtocol/currentEntitlements(for:)`` to return every charge in the current period. The default wraps the existing single grant, or returns an empty array. |
+| Offer-code redemption | The new sheet returns a verified transaction. With ``FinishPolicy/manual``, deliver it through the same transaction-ID check as other purchases and call ``PurchasesManager/finish(_:)`` after acceptance. |
+
+### Upgrading from 3.x
 
 4.0 adds subscription status, offers and purchase options. Most call sites compile unchanged:
 `purchase(productID:)`, `purchase(productID:appAccountToken:)` and `requestProducts()` are still

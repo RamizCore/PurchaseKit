@@ -36,8 +36,9 @@ Normally the kit builds these for you from `StoreKit.Transaction`, and ``StoreTr
 `revocationType` and `billingPlanType` come from StoreKit APIs added in OS 26.4. On earlier
 26.x systems they are `nil`.
 
-For Group Purchases, use ``StoreTransaction/activeSeatCount(in:)`` with the verified current
-grants. It accounts for partial seat refunds using the revoked quantity. See <doc:GroupPurchases>.
+For Group Purchases, ``StoreTransaction/isGroupPurchase`` identifies a purchaser's group charge.
+Use ``StoreTransaction/activeSeatCount(in:)`` with the verified current grants to account
+for partial seat refunds. See <doc:GroupPurchases>.
 For test and preview values, use the existing initializer with copy methods such as
 ``StoreTransaction/withMultiSeatInfo(_:)`` and ``StoreTransaction/withCommitmentInfo(_:)``.
 
@@ -56,6 +57,15 @@ if transaction.environment == .sandbox {
 ```
 
 ## Topics
+
+### Subscription bundles
+
+- ``StoreTransaction/bundleProductID``
+- ``StoreTransaction/bundleSubscriptionGroupID``
+- ``StoreTransaction/bundleTransactionID``
+- ``StoreTransaction/bundleOriginalTransactionID``
+- ``StoreTransaction/previousOriginalTransactionID``
+- ``StoreTransaction/withBundleInfo(bundleProductID:bundleSubscriptionGroupID:bundleTransactionID:bundleOriginalTransactionID:previousOriginalTransactionID:)``
 
 ### Nested types
 

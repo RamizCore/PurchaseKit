@@ -21,7 +21,11 @@ In the sandbox the original version is always `"1.0"`.
 Send ``jwsRepresentation`` to your server when the decision should not rest on the device.
 Use ``appTransactionID`` to relate this app acquisition to the identifier carried by
 ``StoreTransaction/appTransactionID`` and ``StoreSubscriptionStatus/appTransactionID``.
-Build a preview or mock with the public initializer and ``withAppTransactionID(_:)``.
+The manager reads the identifier on every supported OS. The public initializer leaves it
+`nil` until a test or preview supplies one with ``withAppTransactionID(_:)``.
+
+With the Xcode 27.3 SDK on OS 27 or later, ``storeType`` identifies a consumer, education
+or enterprise acquisition. On OS 26 it stays `nil`. Treat that value as unknown.
 
 ## Topics
 
@@ -33,6 +37,12 @@ Build a preview or mock with the public initializer and ``withAppTransactionID(_
 
 ### Environment
 - ``environment``
+- ``storeType``
+- ``StoreType``
+
+### Tests and previews
+- ``withAppTransactionID(_:)``
+- ``withStoreType(_:)``
 
 ### Server verification
 - ``jwsRepresentation``

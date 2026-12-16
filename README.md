@@ -1,11 +1,15 @@
 # RKPurchaseKit
 
-[![Swift versions](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2FRamiz69%2FPurchaseKit%2Fbadge%3Ftype%3Dswift-versions)](https://swiftpackageindex.com/Ramiz69/PurchaseKit)
-[![Platforms](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2FRamiz69%2FPurchaseKit%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/Ramiz69/PurchaseKit)
+[![Swift versions](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2FRamizCore%2FPurchaseKit%2Fbadge%3Ftype%3Dswift-versions)](https://swiftpackageindex.com/RamizCore/PurchaseKit)
+[![Platforms](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2FRamizCore%2FPurchaseKit%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/RamizCore/PurchaseKit)
 [![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/Ramiz69/badge.svg)](https://hub.xerj.org/contributors/Ramiz69)
 
-A lightweight Swift framework for in-app purchases using StoreKit 2  
-with full support for Swift Concurrency, async/await, and SPM.
+RKPurchaseKit wraps StoreKit 2 with async purchase calls, verified transactions and
+live entitlement updates for Swift apps.
+
+[Release 4.2.0](https://github.com/RamizCore/PurchaseKit/releases/tag/4.2.0) ·
+[Getting started](https://ramizcore.github.io/PurchaseKit/documentation/rkpurchasekit/gettingstarted/) ·
+[Group Purchases](https://ramizcore.github.io/PurchaseKit/documentation/rkpurchasekit/grouppurchases/)
 
 ## 📦 Installation
 
@@ -44,11 +48,12 @@ For Swift Package Manager, add this dependency to `Package.swift`.
 ```swift
 let purchases = PurchasesManager.shared
 
-if let status = try await purchases.subscriptionStatus(inGroup: "com.myapp.subscriptions.premium") {
+if let status = try await purchases.subscriptionStatus(inGroup: "com.myapp.subscriptions.premium"),
+   status.transaction.ownershipType == .purchased {
     switch status.state {
     case .inGracePeriod, .inBillingRetryPeriod:
         showUpdatePaymentBanner()          // the renewal payment failed
-    case .subscribed where !status.willAutoRenew:
+    case .subscribed where status.renewalInfoJWS != nil && !status.willAutoRenew:
         showResubscribeHint()              // turned off auto-renew
     default:
         break
@@ -90,7 +95,9 @@ let (_, addition) = try await purchases.purchase(
     options: PurchaseOptions(seats: 5)
 )
 let grants = await purchases.currentEntitlements(for: team.productID)
-let activeSeats = addition.activeSeatCount(in: grants)
+if let activeSeats = addition.activeSeatCount(in: grants) {
+    print("Active seats", activeSeats)
+}
 ```
 
 `purchasedQuantity` describes one charge. In this example the mid-period charge covers two
@@ -166,8 +173,8 @@ await PurchasesManager.shared.finish(transaction)
 
 Also handle `transactionUpdates` (Ask to Buy, pending payments, replays at launch) and drain
 `unfinishedTransactions()` at launch. The default finishing policy remains `.automatic`.
-If you previously credited consumables via `purchasedProducts`, switch to processing
-transactions and deduplicate by transaction ID before upgrading to 4.1.1.
+When upgrading from 4.1.0 or earlier, move any consumable credits out of
+`purchasedProducts`. Deduplicate by transaction ID across all delivery paths.
 
 ### 🕶 visionOS
 
@@ -191,7 +198,7 @@ Call sites mostly compile unchanged. What breaks:
 - **`StoreProduct(…)`** requires `currencyCode:` after `displayPrice:`.
 - **`activeSubscriptions()`** now includes subscription bundles and suites.
 
-The full guide with before/after code: [Migrating to PurchaseKit 4](https://ramiz69.github.io/PurchaseKit/documentation/rkpurchasekit/migratingto4).
+See [Migrating to PurchaseKit 4](https://ramizcore.github.io/PurchaseKit/documentation/rkpurchasekit/migratingto4/) for code examples and the 4.2 upgrade checklist.
 
 ### ⚠️ Migrating to 3.0
 
@@ -210,11 +217,14 @@ The full guide with before/after code: [Migrating to PurchaseKit 4](https://rami
 
 ### 📱 Example app
 
-[`Examples/PaywallDemo`](Examples/PaywallDemo) is a SwiftUI paywall that reacts to every subscription state the App Store reports: subscribed, grace period, billing retry, expired (with the reason) and revoked. Open `PaywallDemo.xcodeproj` and press Run; the scheme loads a local StoreKit configuration, so no App Store Connect setup is needed. A demo-mode menu switches the same screen to a `PurchasesProtocol` mock for each state.
+Open [PaywallDemo](Examples/PaywallDemo) in Xcode and press Run to try purchases with
+the local StoreKit configuration. The demo menu simulates group owners, assigned
+members, monthly commitments and subscription recovery. The [automated tests](Examples/PaywallDemo/README.md#automated-tests)
+cover local transactions, restoration and the paywall UI.
 
 ### 📚 Documentation
 
-- 🧭 [Online documentation →](https://ramiz69.github.io/PurchaseKit)
+- 🧭 [Online documentation →](https://ramizcore.github.io/PurchaseKit/documentation/rkpurchasekit/)
 - 🛠 In Xcode: `Product > Build Documentation`
 
 ### 📄 License

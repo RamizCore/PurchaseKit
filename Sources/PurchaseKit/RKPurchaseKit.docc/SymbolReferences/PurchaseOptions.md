@@ -19,15 +19,16 @@ let (_, transaction) = try await PurchasesManager.shared
 
 - ``appAccountToken`` – ties the transaction to an account in your system; it is signed into
   ``StoreTransaction/jwsRepresentation``.
-- ``quantity`` – units of a consumable, `1` by default.
-- ``seats`` – the desired total seat count for a Group Purchase, including when adding seats.
+- ``quantity`` – units of a consumable or non-renewing subscription, `1` by default.
+- ``seats`` – the total after purchase, including the owner, from 1 through 100. Keep ``quantity`` at `1`.
 - ``billingPlanType`` – the billing plan to purchase, such as monthly instalments for an
   annual commitment. Seat purchases use the up-front plan.
 - ``suppressMultiSeatInvitationSheet`` – defer Apple's automatic invitation sheet so the
   owner can open it later.
 - ``promotionalOffer`` – an offer ID and the compact JWS your server signed for it.
-- ``winBackOfferID`` – the ``SubscriptionOffer/id`` of one of the product's
-  ``StoreProduct/winBackOffers``. An ID the product does not have throws
+- ``winBackOfferID`` – use ``StoreProduct/winBackOffers`` for a default purchase.
+  When specifying a plan or seats, select a win-back offer from the matching
+  ``StorePricingTerms/subscriptionOffers``. An unavailable ID throws
   ``PurchasesError/Code/offerNotFound`` before the purchase sheet appears.
 - ``introductoryOfferEligibilityJWS`` – a server-signed decision on whether this customer gets
   the introductory offer, overriding the App Store's own check.

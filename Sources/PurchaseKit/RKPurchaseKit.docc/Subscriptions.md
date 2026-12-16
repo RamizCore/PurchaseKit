@@ -29,8 +29,12 @@ let status = try await PurchasesManager.shared.subscriptionStatus(inGroup: group
 
 if let status {
     print(status.state.rawValue, status.isActive)
-    print("Renews:", status.willAutoRenew, "on", status.renewalDate ?? .distantPast)
-    print("Into:", status.autoRenewProductID ?? "-")
+    if status.renewalInfoJWS != nil {
+        print("Auto-renew enabled", status.willAutoRenew)
+        if status.willAutoRenew, let date = status.renewalDate {
+            print("Next renewal", date)
+        }
+    }
 }
 ```
 
@@ -39,7 +43,11 @@ grace period. ``StoreSubscriptionStatus/transaction`` is the latest transaction 
 so its ``StoreTransaction/expirationDate`` and ``StoreTransaction/offer`` describe the current
 period.
 
-When ``StoreSubscriptionStatus/autoRenewProductID`` differs from the transaction's
+The kit verifies renewal information separately. If ``StoreSubscriptionStatus/renewalInfoJWS``
+is missing from a live status, the renewal preference is unknown. A verified transaction
+can still grant access.
+
+When ``StoreSubscriptionStatus/autoRenewProductID`` is present and differs from the transaction's
 ``StoreTransaction/productID``, the customer has scheduled an upgrade, downgrade or
 crossgrade that takes effect at the next renewal.
 
@@ -55,9 +63,11 @@ before comparing expiration dates. Read all statuses with
 
 When a renewal payment fails, the App Store retries it for up to 60 days. If you enabled
 Billing Grace Period in App Store Connect, the customer keeps access for the first part of
-that window.
+that window. Show payment controls only to the purchaser. An invited member can check
+access through their own entitlement.
 
 ```swift
+guard let status, status.transaction.ownershipType == .purchased else { return }
 switch status.state {
 case .inGracePeriod:
     // Still has access. Ask them to fix the payment method before it ends.

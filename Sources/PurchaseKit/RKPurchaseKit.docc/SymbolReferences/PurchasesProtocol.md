@@ -22,8 +22,8 @@ struct PurchasesMock: PurchasesProtocol {
         throw PurchasesError(.purchaseCancelled)
     }
     func restore() async throws { }
-    func hasEntitlement(for productID: String) async -> Bool { productID == "com.myapp.pro" }
-    func entitlementProductIDs() async -> Set<String> { ["com.myapp.pro"] }
+    func hasEntitlement(for productID: String) async -> Bool { false }
+    func entitlementProductIDs() async -> Set<String> { [] }
     func activeSubscriptions() async -> [StoreProduct] { [] }
     func activeSubscription(inGroup groupID: String) async -> StoreProduct? { nil }
     func subscriptionStatuses(inGroup groupID: String) async throws -> [StoreSubscriptionStatus] { [] }

@@ -26,7 +26,9 @@ billing plan and leave `quantity` at its default of `1`.
 let options = PurchaseOptions(seats: 5)
 let (_, addition) = try await purchases.purchase(productID: team.productID, options: options)
 let grants = await purchases.currentEntitlements(for: team.productID)
-let activeSeats = addition.activeSeatCount(in: grants)
+if let activeSeats = addition.activeSeatCount(in: grants) {
+    print("Active seats", activeSeats)
+}
 ```
 
 ``StoreProduct/totalPrice(forSeats:)`` adds the prices across tiers for a full billing period.
@@ -72,6 +74,11 @@ types and checks the owner's eligibility with StoreKit. It asks permission to sh
 with the developer. `MultiSeatDataSharingConsentStatus.presented` means StoreKit displayed
 the sheet. `.alreadyConsented` means StoreKit skipped it
 because it already had consent. The invitation sheet is the flow for inviting members.
+
+If the customer no longer owns the subscription, the manager throws
+``PurchasesError/Code/notEntitled``. If Apple does not manage invitations for the group,
+it throws ``PurchasesError/Code/unsupported``. A member can use assigned access without
+the owner granting data-sharing consent.
 
 ## Build previews and mocks
 

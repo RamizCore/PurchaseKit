@@ -24,7 +24,7 @@
 ## Features
 
 - Actor-based, Swift Concurrency–first API
-- Product caching with instant repeat calls
+- Product caching with entitlement refreshes
 - Purchase & restore flows with typed errors - StoreKit's own errors arrive as ``PurchasesError`` codes, matched with `catch PurchasesError.purchaseCancelled`
 - **Purchase options**: account token, quantity, promotional and win-back offers - ``PurchaseOptions``
 - Live transaction listening via `AsyncStream`
@@ -64,7 +64,7 @@
 - Entitlement state is derived from `Transaction.currentEntitlements` and reflected in ``StoreProduct/isPurchased``.
 - The manager refreshes entitlements after fetching products and after ``PurchasesManager/restore()``.
 - When you update UI from callbacks or streams, hop to `MainActor`.
-- Upgrading from 3.x? Start with <doc:MigratingTo4>.
+- For upgrades from 3.x or an earlier 4.x release, start with <doc:MigratingTo4>.
 
 ## Topics
 

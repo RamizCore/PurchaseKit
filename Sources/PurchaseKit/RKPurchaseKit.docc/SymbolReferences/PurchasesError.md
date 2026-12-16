@@ -17,14 +17,18 @@ itself is kept in ``PurchasesError/underlyingError``; anything without a dedicat
 - ``PurchasesError/Code/unhandledPurchaseResult`` – StoreKit reported a purchase result newer than this SDK build.
 - ``PurchasesError/Code/productUnavailable`` – the product exists but cannot be bought right now.
 - ``PurchasesError/Code/purchaseNotAllowed`` – purchases are disabled on this device, for example by Screen Time.
-- ``PurchasesError/Code/invalidQuantity`` – ``PurchaseOptions/quantity`` is out of the allowed range.
+- ``PurchasesError/Code/invalidQuantity`` – the quantity is out of range. A group purchase accepts 1 through 100 seats.
+- ``PurchasesError/Code/invalidPurchaseOptions`` – the options conflict. For a seat purchase, keep ``PurchaseOptions/quantity`` at 1 and use the up-front billing plan.
+- ``PurchasesError/Code/billingPlanUnavailable`` – the product has no matching pricing terms for the requested plan and pricing model.
+- ``PurchasesError/Code/multiSeatPurchaseDisabled`` – the product does not support purchasing seats.
+- ``PurchasesError/Code/seatReductionNotAllowed`` – direct the owner to Manage Subscriptions to reduce the seat count at renewal.
 - ``PurchasesError/Code/ineligibleForOffer`` – the customer is not eligible for the requested offer.
 - ``PurchasesError/Code/invalidOffer`` – the offer ID, price, signature or parameters were rejected.
-- ``PurchasesError/Code/offerNotFound`` – the win-back offer ID in ``PurchaseOptions`` (also in ``PurchasesError/offerID``) is not on the product.
+- ``PurchasesError/Code/offerNotFound`` – the win-back offer in ``PurchasesError/offerID`` is unavailable for the selected product or plan.
 - ``PurchasesError/Code/paymentMethodBindingRequired`` – the App Store needs the customer to set up a payment method first.
 - ``PurchasesError/Code/networkUnavailable`` – the App Store could not be reached.
 - ``PurchasesError/Code/notAvailableInStorefront`` – the product is not sold in the customer's storefront.
-- ``PurchasesError/Code/notEntitled`` – the app is not entitled to the requested StoreKit feature.
+- ``PurchasesError/Code/notEntitled`` – the app lacks a required entitlement or the customer lacks an active owner purchase for a group sheet.
 - ``PurchasesError/Code/unsupported`` – the operation is not supported on this platform or configuration.
 - ``PurchasesError/Code/verificationFailed`` – StoreKit 2 signature could not be verified.
 - ``PurchasesError/Code/unknown`` – any other failure. Its description is the underlying error's.
@@ -110,6 +114,10 @@ See <doc:MigratingTo4>.
 - ``PurchasesError/purchasePending``
 - ``PurchasesError/purchaseNotAllowed``
 - ``PurchasesError/invalidQuantity``
+- ``PurchasesError/invalidPurchaseOptions``
+- ``PurchasesError/billingPlanUnavailable``
+- ``PurchasesError/multiSeatPurchaseDisabled``
+- ``PurchasesError/seatReductionNotAllowed``
 - ``PurchasesError/paymentMethodBindingRequired``
 - ``PurchasesError/unhandledPurchaseResult``
 - ``PurchasesError/ineligibleForOffer``
